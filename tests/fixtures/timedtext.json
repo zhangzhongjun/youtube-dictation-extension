@@ -1,0 +1,27 @@
+{
+  "events": [
+    { "tStartMs": 0, "wWinId": 1 },
+    {
+      "tStartMs": 1000,
+      "dDurationMs": 900,
+      "segs": [
+        { "utf8": "Well,", "tOffsetMs": 0 },
+        { "utf8": " hello", "tOffsetMs": 300 }
+      ]
+    },
+    {
+      "tStartMs": 1000,
+      "dDurationMs": 1300,
+      "segs": [
+        { "utf8": "Well,", "tOffsetMs": 0 },
+        { "utf8": " hello", "tOffsetMs": 300 },
+        { "utf8": " world!", "tOffsetMs": 700 }
+      ]
+    },
+    {
+      "tStartMs": 2500,
+      "dDurationMs": 1000,
+      "segs": [{ "utf8": "Try again." }]
+    }
+  ]
+}

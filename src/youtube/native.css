@@ -1,0 +1,4 @@
+[data-youtube-dictation-captions] .ytp-caption-window-container,
+[data-youtube-dictation-captions] .caption-window {
+  visibility: hidden !important;
+}

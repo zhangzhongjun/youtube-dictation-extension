@@ -1,0 +1,33 @@
+{
+  "frameworkUpdates": {
+    "entityBatchUpdate": {
+      "mutations": [
+        {
+          "payload": {
+            "timedMarkersListSyncEntity": {
+              "timedListData": {
+                "sections": [
+                  {
+                    "timedSyncDataList": [
+                      { "videoTimeMs": "0" },
+                      { "videoTimeMs": "0", "endTimeMs": "2085" },
+                      { "videoTimeMs": "2085", "endTimeMs": "3175" },
+                      { "videoTimeMs": "3175", "endTimeMs": "3800" }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "payload": {
+            "markersEngagementPanelSyncEntity": {
+              "panelId": "PAmodern_transcript_view"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

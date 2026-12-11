@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Dictation",
+  "version": "0.1.1",
+  "description": "Read synchronized captions and practice English one line at a time.",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "YouTube Dictation",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["page.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content.js"],
+      "css": ["youtube.css"],
+      "run_at": "document_start"
+    }
+  ]
+}

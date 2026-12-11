@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>YouTube Dictation</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1>YouTube Dictation</h1>
+      </header>
+
+      <section class="caption-card" aria-label="Video subtitles">
+        <div class="caption-header">
+          <h2>Video subtitles</h2>
+          <button
+            id="enabled"
+            class="switch"
+            type="button"
+            role="switch"
+            aria-label="Video subtitles"
+            aria-checked="false"
+            disabled
+          >
+            <span id="enabled-label" aria-hidden="true">Off</span>
+            <span class="switch-track" aria-hidden="true"></span>
+          </button>
+        </div>
+        <p id="status" role="status">Checking the active tab…</p>
+        <button id="retry" type="button" hidden>Retry</button>
+        <div class="fields">
+          <label>
+            Study track
+            <select id="study-track" disabled>
+              <option>Unavailable</option>
+            </select>
+          </label>
+          <label>
+            Second line
+            <select id="second-line" disabled>
+              <option value="">Off</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="practice" aria-label="Practice">
+        <button id="dictation" type="button" disabled>Dictation</button>
+        <button id="typing" type="button" disabled>Typing Practice</button>
+        <button id="resume" type="button" hidden>Resume dictation</button>
+      </section>
+
+      <details>
+        <summary>Settings</summary>
+        <fieldset id="preferences" aria-label="Settings" disabled>
+          <div class="fields">
+            <label>
+              Appearance
+              <select id="theme">
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <label>
+              Practice speed
+              <select id="speed">
+                <option value="0.5">0.5×</option>
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+              </select>
+            </label>
+            <label>
+              Answer check
+              <select id="strictness">
+                <option value="relaxed">Relaxed</option>
+                <option value="standard" selected>Standard</option>
+                <option value="strict">Strict</option>
+              </select>
+            </label>
+            <label>
+              Subtitle delay (ms)
+              <input
+                id="delay"
+                type="number"
+                min="-2000"
+                max="2000"
+                step="50"
+              />
+            </label>
+          </div>
+          <div class="checks">
+            <label><input id="karaoke" type="checkbox" /> Word highlight</label>
+            <label
+              ><input
+                id="estimates"
+                type="checkbox"
+                aria-describedby="estimate-hint"
+              />
+              Estimated timing</label
+            >
+            <label><input id="sounds" type="checkbox" /> Typing sounds</label>
+          </div>
+          <p id="estimate-hint">
+            A dotted underline marks an estimated word highlight.
+          </p>
+        </fieldset>
+      </details>
+      <p id="error" role="alert" hidden></p>
+    </main>
+  </body>
+</html>

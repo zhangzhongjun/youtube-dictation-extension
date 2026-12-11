@@ -1,0 +1,13 @@
+# Privacy
+
+YouTube Dictation runs on desktop Chrome and only operates on ordinary YouTube watch pages. Chrome loads its scripts on `https://www.youtube.com/*` so they are available when YouTube navigates to a watch page without a reload. The only Chrome API permission is `storage`.
+
+The extension reads available caption tracks from the YouTube player and requests their timed text from `www.youtube.com/api/timedtext` using the current page's YouTube session. If a native caption URL returns an empty response, it can briefly select that track with YouTube's built-in caption control, recover the resulting request, and restore the previous selection. If the primary caption track is unavailable, the extension can open YouTube’s native Transcript panel for the current video and read its visible transcript. When available, it reads row timing from the response already loaded by the panel and holds those timestamps in memory for the current video. The extension restores the panel and description when it opened them. When a YouTube-translated second line is selected, the caption request includes the translation language. The extension does not send caption text, playback data, or typed answers to a third party or to a developer-operated server.
+
+Captions, segmentation, and answer checking are processed in the browser. When timed text is unavailable, the extension can read captions already displayed by YouTube and hold their text and observed times in memory for the current watch session. Typed answers are held in memory for the current exercise, including on replay. Chrome's local extension storage contains the chosen settings and the most recent 200 videos' YouTube IDs, resume positions (cue index and media start time), completion status, aggregate attempt counters, and update times. It does not contain caption bodies, typed answers, or audio. Removing the extension removes its local extension storage.
+
+If you click **Copy segmentation log** in Typing Practice, the extension writes the video's watch link, a limited excerpt of nearby captions, playback and caption timing, and the extension version to your clipboard. The log excludes typed answers and all page URL parameters except the video ID. The extension does not read the clipboard, store a copy of the report, or send it anywhere. You decide whether and where to paste it.
+
+The extension includes no accounts, analytics, telemetry, microphone access, API keys, or remotely hosted executable code.
+
+The toolbar popup uses the active tab ID to communicate with the extension's YouTube script. It exchanges caption track labels and control settings inside Chrome. Appearance, subtitle visibility, and practice settings use the same local storage as the in-player controls.
