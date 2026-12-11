@@ -6,7 +6,7 @@ YouTube Dictation is a local-first Chrome extension for practicing English one l
 
 [![CI](https://github.com/zhangzhongjun/youtube-dictation-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/zhangzhongjun/youtube-dictation-extension/actions/workflows/ci.yml)
 
-[Quick start](#quick-start) · [User guide](docs/usage.md) · [Privacy](docs/privacy.md) · [Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
+[Download for Chrome](https://github.com/zhangzhongjun/youtube-dictation-extension/releases/latest/download/youtube-dictation-chrome.zip) · [Quick start](#quick-start) · [User guide](docs/usage.md) · [Privacy](docs/privacy.md) · [Contributing](CONTRIBUTING.md)
 
 ![The Dictation panel highlights a word to replace and offers controls to replay, reveal, or skip the line](docs/images/dictation.webp)
 
@@ -18,18 +18,13 @@ YouTube Dictation is a local-first Chrome extension for practicing English one l
 
 ## Quick start
 
-You need desktop **Chrome 120 or later**, **Node.js 22.18 or later**, and a YouTube watch page with accessible captions. The extension is currently installed from source as an unpacked extension.
+You need desktop **Chrome 120 or later** and a YouTube watch page with accessible captions. The prebuilt ZIP does not require Node.js or a build.
 
-```sh
-git clone https://github.com/zhangzhongjun/youtube-dictation-extension.git
-cd youtube-dictation-extension
-npm ci
-npm run build
-```
+1. Download and extract `youtube-dictation-chrome.zip` from the [latest release](https://github.com/zhangzhongjun/youtube-dictation-extension/releases/latest). Use the extension ZIP under **Assets**, not GitHub's **Source code** archive.
+2. Open `chrome://extensions`, enable **Developer mode**, and select **Load unpacked**. Choose the extracted `youtube-dictation` folder that contains `manifest.json`. Keep that folder in place after installation.
+3. Open or refresh a captioned YouTube video. Open **YouTube Dictation** from Chrome's toolbar or Extensions menu to start **Dictation** or **Typing Practice**, or click **YD** next to YouTube's **CC** button to toggle subtitles.
 
-1. Open `chrome://extensions`, enable **Developer mode**, and select **Load unpacked**.
-2. Choose the repository's `dist/` folder, then open or refresh a captioned YouTube video.
-3. Open **YouTube Dictation** from Chrome's toolbar or Extensions menu. Choose **Dictation** or **Typing Practice** to start, or click **YD** next to YouTube's **CC** button to toggle the extension's subtitles.
+To update, download the new ZIP and replace the files in the folder Chrome already uses. Click **Reload** on the extension card at `chrome://extensions`, then refresh YouTube.
 
 The extension uses captions or transcripts YouTube already provides. It cannot generate captions for videos without a usable track. See the [user guide](docs/usage.md) for shortcuts, settings, and troubleshooting.
 
@@ -39,6 +34,17 @@ Captions and answers are processed in Chrome. Settings and dictation progress st
 
 ## Development
 
+Install Node.js 22.18 or later, then build from source.
+
+```sh
+git clone https://github.com/zhangzhongjun/youtube-dictation-extension.git
+cd youtube-dictation-extension
+npm ci
+npm run build
+```
+
+Load `dist/` as the unpacked extension instead of the folder from the downloaded ZIP.
+
 ```sh
 npm run format:check
 npm run typecheck
@@ -47,7 +53,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm run format` applies formatting, and `npm run build` builds the unpacked extension. See the [contribution guide](CONTRIBUTING.md) for the test workflow and the [technical design](docs/TDD.md) for the architecture.
+`npm run format` applies formatting. See the [contribution guide](CONTRIBUTING.md) for the test workflow and the [technical design](docs/TDD.md) for the architecture.
 
 ## License
 

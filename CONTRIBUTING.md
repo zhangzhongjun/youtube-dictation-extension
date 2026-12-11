@@ -8,7 +8,7 @@ Use [GitHub Issues](https://github.com/zhangzhongjun/youtube-dictation-extension
 
 ## Work on the extension
 
-1. Install Node.js 22.18 or later, run `npm ci`, and follow the [quick start](README.md#quick-start) to load `dist/` in Chrome.
+1. Follow the [development setup](README.md#development) to build from source and load `dist/` in Chrome.
 2. Add a focused regression test for behavior changes. Prefer synthetic captions and a deterministic fake player to live YouTube in automated tests.
 3. Run `npm run format:check`, `npm run typecheck`, `npm test`, and `git diff --check`. Use `npm run format` to fix formatting.
 4. Run `npx playwright install chromium` and `npm run test:e2e` for extension and playback integration changes. On Linux, use `npx playwright install --with-deps chromium` if browser dependencies are missing.
