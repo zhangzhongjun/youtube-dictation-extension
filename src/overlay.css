@@ -57,11 +57,15 @@
   color-scheme: dark;
 }
 :host([hidden]),
+:host([data-ad]),
 [hidden] {
   display: none !important;
 }
 :host([data-phase="off"]) {
-  inset-block-end: clamp(52px, 8%, 84px);
+  inset-block-end: max(
+    clamp(52px, 8%, 84px),
+    var(--caption-controls-inset, 0px)
+  );
 }
 :host([data-phase="off"]) .station {
   width: min(920px, 88%);
@@ -93,6 +97,7 @@
   gap: 10px;
 }
 .captions {
+  position: relative;
   max-width: 100%;
   display: grid;
   gap: 4px;
@@ -120,6 +125,7 @@
   color: #fff;
 }
 .primary {
+  pointer-events: auto;
   font-size: clamp(15px, 2.2cqi, 25px);
   font-weight: 600;
   line-height: 1.32;
@@ -139,6 +145,95 @@ mark.current.estimated {
   text-decoration: underline dotted;
   text-underline-offset: 0.17em;
 }
+.primary .caption-word,
+.typing-display .caption-word {
+  display: inline;
+  max-inline-size: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+  text-shadow: inherit;
+  vertical-align: baseline;
+}
+.primary .caption-word:hover,
+.primary .caption-word[aria-expanded="true"] {
+  background: #161b27b3;
+}
+.typing-display .caption-word:hover,
+.typing-display .caption-word[aria-expanded="true"] {
+  background: var(--button-hover);
+}
+.primary :focus-visible,
+.primary:focus-visible {
+  outline-color: #fff;
+}
+.caption-actions,
+.dictionary-card {
+  position: absolute;
+  pointer-events: auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 4px 18px var(--shadow);
+  text-align: start;
+}
+.caption-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: max-content;
+  max-width: calc(100cqi - 16px);
+  padding: 4px;
+  border-radius: 8px;
+}
+.dictionary-card {
+  z-index: 1;
+  width: min(340px, calc(100cqi - 16px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.dictionary-card:popover-open {
+  position: fixed;
+  inset: auto;
+  width: min(340px, calc(100vw - 16px));
+  margin: 0;
+  color: var(--text);
+  cursor: auto;
+  font:
+    500 13px/1.42 system-ui,
+    sans-serif;
+}
+.dictionary-card header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dictionary-card h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1.27em;
+}
+.dictionary-label {
+  margin: 7px 0 2px;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.dictionary-senses ul {
+  margin: 0;
+  padding-inline-start: 16px;
+}
+.dictionary-context {
+  margin: 0;
+}
 .practice {
   pointer-events: auto;
   border: 1px solid var(--border);
@@ -152,6 +247,26 @@ mark.current.estimated {
 }
 .status:not(:empty) {
   max-width: 240px;
+}
+.notion-save,
+.notion-undo,
+.notion-save-status:not(:empty) {
+  margin-block-start: 8px;
+}
+.notion-undo {
+  margin-inline-start: 6px;
+}
+.notion-save-status[data-result]::before {
+  margin-inline-end: 0.4em;
+  font-weight: 700;
+}
+.notion-save-status[data-result="success"]::before {
+  content: "✓" / "";
+  color: var(--correct);
+}
+.notion-save-status[data-result="failure"]::before {
+  content: "✕" / "";
+  color: var(--incorrect);
 }
 button,
 summary,
@@ -420,6 +535,7 @@ textarea::placeholder {
   font-size: clamp(16px, 1.6vw, 22px);
 }
 .typing-target {
+  position: relative;
   color: var(--text);
   cursor: text;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -427,9 +543,6 @@ textarea::placeholder {
 .typing-target:focus-within {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
-}
-.typing-cursor {
-  position: relative;
 }
 .typing-input,
 .visually-hidden {
@@ -443,8 +556,6 @@ textarea::placeholder {
   pointer-events: none;
 }
 .typing-input {
-  inset-inline-start: 0;
-  inset-block-start: 0;
   resize: none;
 }
 .typed {

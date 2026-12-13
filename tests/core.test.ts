@@ -202,6 +202,7 @@ test("typing matches graphemes in order while keeping original caption offsets",
   assert.deepEqual(matchTyping(line, "CAFÉ"), {
     available: true,
     prefix: "“CAFÉ, ",
+    prefixOffsets: [{ from: line.indexOf(","), delta: -1 }],
     incorrect: "",
     matchedEnd: line.indexOf("4"),
     nextEnd: line.indexOf("2"),

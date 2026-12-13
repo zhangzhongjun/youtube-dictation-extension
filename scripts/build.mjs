@@ -18,6 +18,8 @@ await build({
 });
 await Promise.all([
   copyFile("LICENSE", "dist/LICENSE"),
+  copyFile("data/ECDICT-LICENSE.txt", "dist/ECDICT-LICENSE.txt"),
+  copyFile("data/ecdict.json.gz", "dist/ecdict.json.gz"),
   copyFile("manifest.json", "dist/manifest.json"),
   copyFile("src/youtube/native.css", "dist/youtube.css"),
   copyFile("src/popup.html", "dist/popup.html"),

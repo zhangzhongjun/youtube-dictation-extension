@@ -13,7 +13,7 @@ During normal playback, the extension displays the current subtitle and highligh
 
 Typing Practice keeps the source caption visible, checks characters as the learner types, and moves to the next cue after a complete match and the end of playback.
 
-The MVP should run locally in the browser, require no account, and use no paid API. It depends on caption tracks already available to the YouTube player.
+The core extension runs locally in the browser and uses no paid API. It depends on caption tracks already available to the YouTube player. An optional personal-use integration saves selected words and their caption context to a user-configured Notion database.
 
 ## 2. Goals
 
@@ -72,7 +72,11 @@ REA 7 analyzed the player-button routine from Undertone 1.8.1's YouTube content 
 
 #### Viewing mode subtitle treatment
 
-REA 7 parsed focused excerpts from both shipped YouTube content bundles. Lexpad renders light text on a small translucent dark background that follows the text, separately from the subtitles menu. Undertone's in-player shadow style removes the subtitle background and uses shadows for contrast. Its caption layout hides the study toolbar in the video. This extension independently implements the transparent treatment and puts viewing controls in the existing Chrome popup. No third-party code or styles are reused.
+REA 7 parsed focused excerpts from both shipped YouTube content bundles. Lexpad renders light text on a small translucent dark background that follows the text, separately from the subtitles menu. Undertone's in-player shadow style removes the subtitle background and uses shadows for contrast. This extension implements transparent captions with shadows for contrast.
+
+#### Lexpad caption actions and word cards
+
+REA 7 parsed two focused excerpts of the publicly distributed Lexpad 1.0.3 Chrome extension. On YouTube, resting the pointer on a caption for about 350 ms can pause playback. The tools include replay and per-line dictation, placed beside or above the caption according to the available space. A roughly 250 ms exit grace allows pointer transfer and Lexpad can resume a pause it took. Selecting a word opens a player-bounded card with the word and its source line. Its contextual lookup uses a connected account and a server. YouTube Dictation independently implements caption actions and a locally packaged word dictionary within its own overlay. [Chrome Web Store listing](https://chromewebstore.google.com/detail/lexpad-language-learning/cmadljhpbngcceagpjfladgjjjnegikk) · [Dictation guide](https://lexpad.app/features/dictation-and-shadowing) · [Extension guide](https://lexpad.app/features/extension)
 
 #### Undertone caption segmentation
 
@@ -115,9 +119,13 @@ Use a clean implementation under this repository. Reuse or adapt MIT-licensed id
 1. The learner opens a normal YouTube watch page with captions.
 2. The extension selects the requested source-language track.
 3. The extension hides or coexists with YouTube's native caption layer.
-4. Only the primary and optional secondary captions overlay the video during normal viewing, including theater and fullscreen. Both lines use light text with dark shadows and no background. The caption layer does not intercept pointer input.
+4. The primary and optional secondary captions overlay the video, including theater and fullscreen. Both lines use light text with dark shadows and no persistent background. Only the primary caption and its open controls receive pointer input.
 5. The currently spoken word changes color when timing confidence permits. A dotted underline and an accessible description distinguish estimated highlights without an extra onscreen badge. Learners can disable estimated highlights in the Chrome popup.
 6. An optional second line shows a YouTube caption track or a translation exposed by the current track.
+7. Hovering for 350 ms or focusing the primary caption with the keyboard opens a compact group with **Replay line**, **Dictation**, and **Typing Practice**. The extension holds the current cue while the group is in use. Leaving the interaction allows a 250 ms pointer transfer and resumes only playback the extension paused. Replay starts at the cue's offset-adjusted start and plays on. Either practice action starts the displayed cue through the same reducer as the popup.
+8. Selecting a word in an English primary caption opens a dismissible card with its Simplified Chinese dictionary senses and the source cue. The cue stays available while reading the card. The card reports loading, a missing entry, or a load error and prefers to open above the caption when space allows. Keyboard activation focuses the Close button. Escape and Close can return focus to the selected word.
+
+Caption actions and lookup apply to extension-rendered viewing captions. The Chrome popup also starts practice, and native CC observation continues to feed its existing practice path.
 
 In all modes, source line breaks do not force visual line breaks. Each subtitle wraps to fit the available width without changing the underlying cue text or timing.
 
@@ -142,6 +150,7 @@ In all modes, source line breaks do not force visual line breaks. Each subtitle 
 5. Typing Practice stays in the current session. Saved **Resume** and aggregate scores apply to dictation.
 6. Typing sounds default to on. Settings can turn them off. The extension synthesizes them locally without microphone access or audio downloads.
 7. **Copy segmentation log** copies a JSON snapshot of the current Typing Practice line to the clipboard. The panel confirms success or reports a copy failure. The button is not shown in Dictation or on the completion screen.
+8. Each English word in the visible practice line opens the same offline Chinese dictionary card as a viewing caption. The lookup uses the original caption word even when the rendered word includes a mismatch or different capitalization. The card preserves the draft, follows the selected word within the viewport, and closes on dismissal, replay, or a change of practice line.
 
 ### 4.4 Required controls
 
@@ -172,6 +181,8 @@ REA 7 parsed the shipped Undertone 1.8.1 popup entry point. Its handlers connect
 - `ArrowUp`: replay the current line and keep the draft when the answer field is focused in either practice mode. Modified arrows, IME composition, and arrows outside the field are unaffected. Plain Space remains normal text input in either field, even when it is empty. Elsewhere plain Space is left to the page or focused control. The default replay preset keeps the stored `R` assignment as a fallback, so `Control+Shift+R` on macOS or `Alt+R` elsewhere also works outside the field. Choosing another replay letter replaces the preset.
 - `P`, `N`, and `S` with `Control+Shift` on macOS or `Alt` on other platforms: previous, next, and skip respectively in both practice modes. macOS leaves Option available for text entry. Settings stores distinct letter assignments, and the picker leaves Chrome's Alt menu and address-bar bindings available. [Chrome keyboard shortcuts](https://support.google.com/chrome/answer/157179)
 - `Escape`: exit the current practice mode.
+- In viewing mode, use `Tab` to reach caption words and line actions, `Enter` or `Space` to activate a focused button, and `Escape` to close the dictionary card.
+- In Typing Practice, the same keys reach and activate words and dismiss their dictionary card. An open card receives Escape before the practice exit shortcut.
 - Extension shortcuts must not intercept keys while the learner is typing, except the explicitly supported input actions.
 
 ## 5. Functional requirements
@@ -245,6 +256,7 @@ Estimated timing must be labeled internally as estimated and must never be prese
 - Update correctly after play, pause, seek, and playback-rate changes.
 - Work in normal, theater, and browser fullscreen modes.
 - Avoid layout jumps when the active word changes.
+- Keep English word buttons available regardless of timing or highlight settings, with the original punctuation, cue text, and wrapping.
 
 ### FR-6: Cue playback
 
@@ -253,6 +265,7 @@ Estimated timing must be labeled internally as estimated and must never be prese
 - Clamp the end to avoid leaking a substantial part of the next cue.
 - Pause reliably even when the browser skips across the exact end timestamp.
 - Replaying must reset the same cue without changing the learner's typed answer unless configured otherwise.
+- Suspend the active practice session during a mid-roll ad. When the same video returns, keep its cue and draft. Replay an interrupted cue from its normal lead-in, or keep the existing answer state if its cue had already paused.
 
 ### FR-7: Answer comparison
 
@@ -287,6 +300,12 @@ Do not store full typed answers by default.
 - Include the current media position, practice phase, rate, offset, and expected pause (`cue.endMs + captionOffsetMs`). Report the latest pause for the current playback attempt as the cue boundary, media end, or an external player pause (such as a manual pause), with the media timestamp and difference from the expected boundary. Use `null` if no pause was recorded. Replay and line changes clear the previous pause.
 - Write the log locally from the button click. Do not include typed input, full caption tracks, caption endpoint URLs, or extra page URL parameters. Do not upload or persist the log, and do not request clipboard permissions in the manifest.
 
+### FR-11: Caption actions and offline lookup
+
+- Validate a line action against the current watch session, video, and exact rendered cue. End the interaction without resuming its pause on seek, track or video replacement, ad, disable, teardown, or practice entry.
+- Use a lazy, packaged ECDICT subset for English to Simplified Chinese single-word lookup. Normalize case and apostrophes, return senses or useful base-form entries, and show the original cue separately for context.
+- Invalidate pending lookup results when the selected word or session changes, the card closes, or viewing ends.
+
 ## 6. Technical architecture
 
 ```text
@@ -307,6 +326,7 @@ Content script (isolated world)
             ▼
 Extension service worker
   ├─ settings/progress persistence
+  ├─ lazy offline dictionary lookup
   └─ extension lifecycle and commands
 ```
 
@@ -332,17 +352,39 @@ The content script owns playback and the practice session. A Shadow DOM root pre
 
 The isolated script registers window keyboard capture at `document_start`, before YouTube can register its own capture handler. It waits for the document before initializing the watch session. In extension answer fields it stops propagation of Space events without canceling native input. A matched replay arrow cancels the default action and consumes the corresponding repeats and key release, even if replay moves focus. Other editors and plain Space or ArrowUp outside the answer fields are not intercepted.
 
+Caption controls receive native button activation and Tab navigation while the content script keeps their handled key events away from YouTube. The watch session tracks the held caption by video, cue, and media position, including whether it took the pause. Timing upgrades wait until the held interaction and any practice session have ended so they cannot move the selected cue. The overlay tracks the current word-card selection by identity. Late results have to match that selection and the current rendered cue before updating the card. Practice resets the viewing controls before playback starts.
+
+Typing Practice keeps each word button associated with its original caption range as the rendered characters change. The native textarea stays mounted at the visual caret so composition and focus survive these changes. The shared dictionary card opens in Chrome's popover layer to clear the scrolling practice panel.
+
+During a mid-roll ad, the watch session hides the overlay and cancels the cue boundary and any delayed advance without changing the practice reducer state. YouTube can reuse or replace the media element, and the ad class can clear before the content source returns. The watch session waits for connected media with metadata and a settled seek. If it observed a separate ad source, it waits for that source to change before restoring practice. It then re-arms the same cue, or restores the paused exercise and any pending advance. Ordinary seeks after recovery, watch-page navigation, and explicit exit still end the active session.
+
 When timed text is unavailable, a YouTube adapter watches changes inside the native caption container. It reads text from the current caption window and samples the media clock. Rolling growth updates the open caption. A replacement or disappearance closes it. A caption already present when observation begins is ignored, and seeks, ads, and practice discard the open caption. On-screen changes measure display times. They can supply cue boundaries, and word highlights within an observed cue remain estimates. Observation stays local to the watch session. It never turns CC on, and a practice session from observed CC alone applies only to the captured lines.
 
 The YouTube player toggle adapter inserts its own native button in the player control row before the CC button, including when CC is nested. If CC is missing it uses the start of `.ytp-right-controls`, and if the row is missing it waits for the next watch-session sync. The button shell uses YouTube's control sizing and the badge uses Shadow DOM. The existing navigation, fullscreen, and periodic sync paths handle player or control-row replacement. Destroying the watch session removes the button.
+
+YouTube's progress-bar hit area can extend above its visible bottom control row. The layout adapter measures both areas and reserves that space below the viewing caption. The overlay uses its usual inset when those elements are unavailable.
 
 ### 6.3 Service worker
 
 The Manifest V3 service worker should remain lightweight. Playback timing must stay in the content script because a service worker can be suspended.
 
+The worker validates the namespaced dictionary request, sender, top-level watch URL, and bounded single-word key. It loads and decompresses the extension-owned asset on demand and reuses it for the life of that worker. Only the word key crosses this internal Chrome message. The manifest does not expose the asset to web pages.
+
+The packaged data is derived from the translation and inflection fields of [ECDICT at revision `39cfb9672c0906b63569e0453c2e6abfb9ab182a`](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a). The generator keeps common single words using corpus frequency and dictionary flags, plus documented inflections and contraction entries with Chinese senses. The build ships the compressed subset and [ECDICT MIT notice](../data/ECDICT-LICENSE.txt). See the [regeneration command](../README.md#development).
+
 ### 6.4 Toolbar popup
 
 The extension action declares `popup.html`. The popup queries Chrome for the active tab ID and sends namespaced commands to that tab's top-level content script. The content script checks the extension sender and current video ID before applying commands. It returns caption option labels and readiness for the current session. The service worker validates and serializes preference writes. The popup and content script listen to local storage changes so each reflects edits made from the other.
+
+### 6.5 Notion vocabulary
+
+The toolbar popup contains the Notion connection form and separate feature and auto-save switches. Testing or saving asks for optional Notion host access on the submit gesture. The worker uses the user-provided internal integration token to resolve the original database's data source with the versioned Notion REST API. A database with multiple sources requires an explicit data source ID. Testing checks the title column and `Context` or `上下文` text column without inserting a test row or changing the active connection. Saving remembers the database input and a supported `Source` or `来源` URL column if one exists. The worker retains test feedback and a successfully tested draft in trusted session storage if a Chrome permission prompt closes the popup. Turning the feature off keeps the saved connection and auto-save preference. Earlier connections that explicitly enabled auto-save retain that preference when upgraded.
+
+For a trusted pointer or keyboard word selection in viewing or Typing Practice, the isolated content script checks whether Notion vocabulary is enabled. The word card offers a manual save and automatically starts one if auto-save is on and the database is configured. A save passes the clicked word, original cue text, media start time, and video ID to the worker. The worker checks the sender, payload, current connection ID, both mode preferences and Chrome permission before creating a row. It reads the token from extension-origin IndexedDB. The word card reports progress independently of dictionary lookup. It shows a green check for a confirmed save or a red cross if the save fails or cannot be confirmed, alongside the status text. The card prevents a second save after success and discards results when the selection changes. In-flight duplicates share one write, and unconfirmed writes are not automatically retried.
+
+Chrome may report the original sender URL after YouTube switches videos within the same document. For each save, the worker verifies the top-level YouTube origin and asks the originating document via `tabs.sendMessage` to confirm that the requested video ID still matches its live watch URL and active session. If confirmation fails, the worker sends no Notion write. This requires no additional Chrome permissions.
+
+After a confirmed manual or automatic save, the open word card offers **Undo save**. The worker signs the created page ID for the current Notion connection and originating watch document, and the card keeps that receipt in memory until it closes or the undo succeeds. A trusted click sends the receipt back to the worker, which verifies it before moving that specific page to Notion trash. Undo requires the Notion integration's Update content capability and uses the existing Chrome host permission. A confirmed undo enables saving again, and a failed undo keeps the action available for retry.
 
 ## 7. Data model
 
@@ -472,7 +514,7 @@ Thresholds are hypotheses and should be validated with learner testing.
 
 ## 11. Manifest and permissions
 
-The Manifest V3 build requests the `storage` API permission. It uses static MAIN and isolated content scripts matched to `https://www.youtube.com/*` to support YouTube's SPA navigation. Runtime checks activate the watch-page experience only for a valid video ID at `/watch`. The page adapter makes same-origin caption requests. Separate host permissions, dynamic scripting privileges, and audio capture are unnecessary.
+The Manifest V3 build requests the `storage` API permission. It uses static MAIN and isolated content scripts matched to `https://www.youtube.com/*` to support YouTube's SPA navigation. Runtime checks activate the watch-page experience only for a valid video ID at `/watch`. The page adapter makes same-origin caption requests. The extension requests `https://api.notion.com/*` from the popup's test or save gesture. Dynamic scripting privileges and audio capture are unnecessary.
 
 ## 12. Privacy and security
 
@@ -480,9 +522,10 @@ The Manifest V3 build requests the `storage` API permission. It uses static MAIN
 - No analytics or telemetry in the MVP.
 - Typed answers are not transmitted and are not persisted by default.
 - No remote executable code.
-- No API keys.
+- The extension ships without any API credentials. An optional user-provided Notion token and its saved database settings stay in extension-origin IndexedDB. A successfully tested draft can also stay in trusted session storage until saved. These values are not exposed to watch scripts. The token authenticates only requests to the fixed Notion REST origin.
 - All cross-world messages are schema-validated and namespaced.
 - User-supplied and caption text is rendered with `textContent`, never injected as HTML.
+- Dictionary lookup uses extension-local data and does not store lookup history. Manual and automatic Notion saves are opt-in and send only the selected word, original cue text, and optional timestamped video link to the configured database.
 - Caption-endpoint requests and retained data are documented in the [privacy notice](privacy.md).
 
 ## 13. Test-driven development plan
@@ -517,6 +560,7 @@ The test suite uses Node's built-in runner for pure modules and fake video clock
 - Does not select future words.
 - Handles the last word in a cue.
 - Disables highlighting when timing confidence is below threshold.
+- Loads the packaged dictionary and tests case, typographic apostrophes, common words, inflected base forms, and missing or invalid keys.
 
 #### Text normalization
 
@@ -582,7 +626,10 @@ Use Playwright with controlled fixtures where possible and a small opt-in live Y
 - Practice binds Control+Shift on macOS and Alt elsewhere. Displayed and accessible shortcut hints match the active modifier, custom letters persist, and Option is not intercepted for line actions on macOS.
 - The default ArrowUp binding replays with an empty or populated answer and preserves the draft. A fixture registers an early player capture handler and verifies that input Space and the replay arrow do not reach it, while both keys outside the answer field still do and focused buttons retain native activation.
 - Fullscreen preserves the overlay.
-- Normal viewing shows caption text only, without a background or floating controls. Estimated words have a dotted underline without a badge. The Chrome popup retains caption status, retry, and resume.
+- Idle viewing shows background-free subtitles with no open controls. Caption hover holds playback, allows pointer transfer, and opens replay and exact-cue practice actions. Keyboard activation uses the same actions.
+- The dictionary opens with real bundled senses when highlights are disabled, remains available for reading, and handles keyboard focus, dismissal, seeking, navigation, and stale responses.
+- Typing Practice opens the same dictionary from both typed and pending words, looks up original caption text even at a mismatch, and preserves the draft and editing focus on pointer dismissal.
+- Estimated words have a dotted underline without a badge. The Chrome popup retains caption status, retry, and resume.
 - The practice panel follows normal and theater player wrappers and moves inside the player in fullscreen. Moving the panel preserves the current draft.
 - Live confirmation shows only matching opening word counts. A configured second line stays hidden until pass or reveal.
 - Typing Practice shows both caption lines, gives an inline mismatch marker, retains the draft on replay, advances on a full match including after IME composition, and leaves saved dictation progress available.
@@ -616,7 +663,10 @@ The MVP is complete when all of the following are true:
 15. The YouTube player offers a keyboard-accessible subtitle toggle with the same saved state as the Chrome popup.
 16. Long English captions break into shorter phrases. Subtitle display and both practice modes share their start and end times, using word timing to anchor inner boundaries where available.
 17. A learner can copy a segmentation report from Typing Practice without sending any data or sharing their typed answer.
-18. While watching, the extension shows only background-free subtitles over the video. Caption status, recovery, and practice entry points are available from the Chrome popup.
+18. While watching, the extension shows background-free subtitles. Hovering or focusing the extension-rendered primary caption makes that exact cue available for replay and either practice mode. Caption status, recovery, and practice entry points also remain available from the Chrome popup.
+19. Selecting an English primary-caption word shows offline Simplified Chinese senses and the original caption, even with word highlights off. The card closes cleanly when the learner dismisses it or the cue or watch session changes.
+20. The popup tests and saves a Notion connection independently of the feature switches. With the feature on, genuine word selections expose a manual save action. With auto-save also on, they write a row immediately. Each save contains the word, original caption, and an optional timestamped video link. After YouTube switches videos within the same document, saves use the new video ID and the previous ID fails the current-video check. Disabled or synthetic selections do not create rows. Turning the feature off retains saved connection settings.
+21. After a mid-roll ad on the same video, Typing Practice returns to the same line with the same draft and still pauses at the cue boundary. The extension does not seek or pause a separate ad source when YouTube clears the ad class before restoring the content source.
 
 ## 15. Risks and mitigations
 

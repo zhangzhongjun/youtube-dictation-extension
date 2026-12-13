@@ -8,3 +8,21 @@ export function studyAnchor(player: HTMLElement): HTMLElement | null {
     player.closest<HTMLElement>("#player");
   return wrapper && watch.contains(wrapper) ? wrapper : null;
 }
+
+export function playerControlsInset(player: HTMLElement, bounds: DOMRect) {
+  let inset = 0;
+  // YouTube's invisible progress-bar hit area can extend above the bottom control row.
+  for (const control of player.querySelectorAll(
+    ".ytp-chrome-bottom, .ytp-progress-bar-padding",
+  )) {
+    const rect = control.getBoundingClientRect();
+    if (
+      rect.width &&
+      rect.height &&
+      rect.top >= bounds.top &&
+      rect.top < bounds.bottom
+    )
+      inset = Math.max(inset, bounds.bottom - rect.top);
+  }
+  return inset;
+}

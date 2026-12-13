@@ -1,3 +1,5 @@
+import { CaptionControls } from "./caption-controls.ts";
+import type { CaptionControlHandlers } from "./caption-controls.ts";
 import { matchingPrefixWords, maxAnswerLength } from "./core/answers.ts";
 import type { Score } from "./core/answers.ts";
 import type { Cue } from "./core/captions.ts";
@@ -34,12 +36,21 @@ export type Action =
   | "retry"
   | "hide";
 interface Handlers {
+  captions: CaptionControlHandlers;
   action: (action: Action) => void;
   edit: (text: string) => void;
   segmentationLog: () => string | undefined;
   settings: (patch: Partial<Preferences>) => void;
   source: (trackId: string) => void;
   secondary: (language: string) => void;
+}
+
+interface TypingPart {
+  from: number;
+  to: number;
+  element: HTMLElement;
+  typed: HTMLElement;
+  rest: Text;
 }
 
 function node<K extends keyof HTMLElementTagNameMap>(
@@ -70,6 +81,7 @@ export class Overlay {
   readonly #captions = node("div", "captions");
   readonly #primary = node("div", "primary");
   readonly #secondary = node("div", "secondary");
+  readonly captionControls: CaptionControls;
   readonly #practice = node("section", "practice");
   readonly #title = node("h2", "practice-title", "Dictation");
   readonly #line = node("strong");
@@ -79,9 +91,11 @@ export class Overlay {
   readonly #typingTarget = node("div", "typing-target");
   readonly #typingCaption = node("span", "visually-hidden");
   readonly #typingInput = node("textarea", "typing-input");
-  readonly #typed = node("span", "typed");
+  readonly #typingDisplay = node("span", "typing-display");
   readonly #typingNext = node("span", "typing-next");
-  readonly #typingRest = node("span");
+  readonly #typingResize = new ResizeObserver(() =>
+    this.#positionTypingCursor(),
+  );
   readonly #answer = node("p", "answer");
   readonly #answerTranslation = node("p", "answer-translation");
   readonly #form = node("form");
@@ -107,6 +121,7 @@ export class Overlay {
   readonly #shortcutSelects = new Map<TransportAction, HTMLSelectElement>();
   readonly #shortcutHints = new Map<TransportAction, HTMLElement>();
   readonly #dark = matchMedia("(prefers-color-scheme: dark)");
+  #answerBeforeAd: HTMLTextAreaElement | undefined;
   readonly #applyTheme = () => {
     this.host.dataset.theme =
       this.#theme === "system"
@@ -129,6 +144,8 @@ export class Overlay {
   #revision = 0;
   #copyingLog = false;
   #compositionRevision: number | undefined;
+  #typingCue: Cue | undefined;
+  #typingParts: TypingPart[] = [];
   #typingError = false;
   #score: Score | undefined;
 
@@ -151,8 +168,17 @@ export class Overlay {
     timing.id = "estimated-timing";
     timing.hidden = true;
     this.#captions.append(this.#primary, this.#secondary, timing);
+    this.captionControls = new CaptionControls(
+      this.#root,
+      this.#captions,
+      this.#primary,
+      handlers.captions,
+      this.#typingTarget,
+      this.#typingInput,
+    );
     this.#primary.dir = "auto";
     this.#secondary.dir = "auto";
+    this.#secondary.hidden = true;
     this.#captions.hidden = true;
     this.#practice.hidden = true;
     this.#answerTranslation.hidden = true;
@@ -163,13 +189,13 @@ export class Overlay {
     this.#typingCaption.id = "typing-caption";
     this.#typingTarget.dir = "auto";
     this.#typingTarget.hidden = true;
-    const typingDisplay = node("span", "typing-display");
-    const typingCursor = node("span", "typing-cursor");
-    for (const part of [this.#typed, this.#typingNext, this.#typingRest])
-      part.setAttribute("aria-hidden", "true");
-    typingCursor.append(this.#typingInput, this.#typingNext);
-    typingDisplay.append(this.#typed, typingCursor, this.#typingRest);
-    this.#typingTarget.append(this.#typingCaption, typingDisplay);
+    this.#typingNext.setAttribute("aria-hidden", "true");
+    this.#typingTarget.append(
+      this.#typingCaption,
+      this.#typingInput,
+      this.#typingDisplay,
+    );
+    this.#typingResize.observe(this.#typingTarget);
 
     this.#input.rows = 2;
     this.#typingInput.rows = 1;
@@ -187,7 +213,12 @@ export class Overlay {
       "aria-describedby",
       `${this.#typingCaption.id} ${this.#prompt.id}`,
     );
-    this.#typingTarget.addEventListener("click", () => {
+    this.#typingTarget.addEventListener("click", (event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest(".dictionary-card")
+      )
+        return;
       if (!this.#typingInput.hidden)
         this.#typingInput.focus({ preventScroll: true });
     });
@@ -433,6 +464,7 @@ export class Overlay {
   mount(player: HTMLElement, anchor: HTMLElement | null) {
     this.host.toggleAttribute("data-below-player", !!anchor);
     this.#observeLayout(anchor);
+    this.captionControls.mount(player);
     if (
       anchor
         ? anchor.nextElementSibling === this.host
@@ -446,6 +478,7 @@ export class Overlay {
     if (anchor) anchor.after(this.host);
     else player.append(this.host);
     this.#fitPanel();
+    this.captionControls.placeTypingDictionary();
     if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
 
@@ -485,6 +518,8 @@ export class Overlay {
   };
 
   destroy() {
+    this.captionControls.destroy();
+    this.#typingResize.disconnect();
     this.#dark.removeEventListener("change", this.#applyTheme);
     this.#observeLayout(null);
     this.host.remove();
@@ -533,6 +568,24 @@ export class Overlay {
     return target === this.#input || target === this.#typingInput;
   }
 
+  suspendForAd(suspended: boolean) {
+    if (this.host.hasAttribute("data-ad") === suspended) return;
+    if (suspended) {
+      this.#compositionRevision = undefined;
+      const focused = this.#root.activeElement;
+      if (focused instanceof HTMLTextAreaElement && this.isAnswerInput(focused))
+        this.#answerBeforeAd = focused;
+      this.captionControls.reset();
+    }
+    this.host.toggleAttribute("data-ad", suspended);
+    if (!suspended) {
+      const answer = this.#answerBeforeAd;
+      this.#answerBeforeAd = undefined;
+      if (answer && !answer.hidden && document.activeElement === document.body)
+        answer.focus({ preventScroll: true });
+    }
+  }
+
   tracks(
     tracks: Track[],
     translations: Translation[],
@@ -555,16 +608,19 @@ export class Overlay {
   }
 
   renderCaption(cue: Cue | undefined, translation: string, word: number) {
-    if (cue !== this.#cue || translation !== this.#translation) {
-      this.#cue = cue;
+    if (translation !== this.#translation) {
       this.#translation = translation;
+      this.#secondary.textContent = translation;
+      this.#secondary.hidden = !translation;
+    }
+    if (cue !== this.#cue) {
+      this.#cue = cue;
+      this.captionControls.setCue(cue);
       this.#word = -1;
       this.#marks = [];
       this.#captions.hidden = !cue;
       this.#primary.removeAttribute("aria-describedby");
       this.#primary.replaceChildren();
-      this.#secondary.textContent = translation;
-      this.#secondary.hidden = !translation;
       if (cue) {
         this.#primary.lang = cue.language;
         let start = 0;
@@ -573,7 +629,7 @@ export class Overlay {
           const mark = node("mark", undefined, part.text);
           mark.classList.toggle("estimated", part.timingSource === "estimated");
           this.#marks.push(mark);
-          this.#primary.append(mark);
+          this.#primary.append(this.captionControls.word(mark, cue));
           start = part.to;
         }
         this.#primary.append(cue.text.slice(start));
@@ -628,7 +684,9 @@ export class Overlay {
       typing && active && cue
         ? (state.typing ?? matchTyping(cue.text, ""))
         : undefined;
-    this.#renderTyping(cue, typingMatch);
+    const typingCue = typingMatch ? cue : undefined;
+    this.captionControls.setTypingCue(typingCue, state.revision);
+    this.#renderTyping(typingCue, typingMatch);
     const editable = typing
       ? !!typingMatch?.available &&
         (state.phase === "playing" || state.phase === "input")
@@ -729,6 +787,7 @@ export class Overlay {
     this.#buttons.get("reveal")!.disabled = active && state.shown;
     if (
       editable &&
+      !this.captionControls.typingDictionaryOpen &&
       ((typing && state.phase === "playing" && revisionChanged) ||
         (state.phase === "input" &&
           previousPhase !== "input" &&
@@ -774,21 +833,75 @@ export class Overlay {
   #renderTyping(cue: Cue | undefined, match: TypingMatch | undefined) {
     this.#typingError = !!match?.error;
     this.#typingTarget.hidden = !match;
-    const text = cue && match ? cue.text : "";
-    const matchedEnd = match?.matchedEnd ?? 0;
-    const nextEnd = match?.nextEnd ?? 0;
-    if (cue && match) this.#typingTarget.lang = cue.language;
-    if (this.#typingCaption.textContent !== text)
-      this.#typingCaption.textContent = text;
-    const parts = [
-      [this.#typed, match?.prefix ?? ""],
-      [this.#typingNext, match?.incorrect || text.slice(matchedEnd, nextEnd)],
-      [this.#typingRest, text.slice(nextEnd)],
-    ] as const;
-    for (const [element, value] of parts) {
-      if (element.textContent !== value) element.textContent = value;
+    if (cue !== this.#typingCue) {
+      this.#typingCue = cue;
+      this.#typingCaption.textContent = cue?.text ?? "";
+      this.#typingParts = [];
+      this.#typingDisplay.replaceChildren();
+      if (cue) {
+        this.#typingTarget.lang = cue.language;
+        let start = 0;
+        for (const word of cue.words) {
+          if (start < word.from) this.#addTypingPart(start, word.from);
+          this.#addTypingPart(
+            word.from,
+            word.to,
+            this.captionControls.typingWord(cue, word.text),
+          );
+          start = word.to;
+        }
+        if (start < cue.text.length)
+          this.#addTypingPart(start, cue.text.length);
+        this.#addTypingPart(cue.text.length, cue.text.length);
+      }
+    }
+    if (!cue || !match) return;
+    const { matchedEnd, nextEnd } = match;
+    const prefixOffset = (index: number) =>
+      index +
+      (match.prefixOffsets.findLast(({ from }) => from <= index)?.delta ?? 0);
+    for (const { from, to, element, typed, rest } of this.#typingParts) {
+      const matched = match.prefix.slice(
+        prefixOffset(Math.min(from, matchedEnd)),
+        prefixOffset(Math.min(to, matchedEnd)),
+      );
+      if (typed.textContent !== matched) typed.textContent = matched;
+      typed.hidden = !matched;
+      if (
+        from <= matchedEnd &&
+        (matchedEnd < to || (from === to && from === matchedEnd))
+      ) {
+        const next = match.incorrect || cue.text.slice(matchedEnd, nextEnd);
+        if (this.#typingNext.textContent !== next)
+          this.#typingNext.textContent = next;
+        if (this.#typingNext.parentElement !== element)
+          element.insertBefore(this.#typingNext, rest);
+      }
+      const pending = cue.text.slice(Math.max(from, nextEnd), to);
+      if (rest.data !== pending) rest.data = pending;
     }
     this.#typingNext.classList.toggle("wrong", this.#typingError);
+    this.#positionTypingCursor();
+    this.captionControls.placeTypingDictionary();
+  }
+
+  #addTypingPart(from: number, to: number, element = node("span")) {
+    const typed = node("span", "typed");
+    const rest = document.createTextNode("");
+    if (!(element instanceof HTMLButtonElement))
+      element.setAttribute("aria-hidden", "true");
+    element.append(typed, rest);
+    this.#typingParts.push({ from, to, element, typed, rest });
+    this.#typingDisplay.append(element);
+  }
+
+  #positionTypingCursor() {
+    if (this.#typingTarget.hidden) return;
+    // The editor stays mounted while the visual marker moves between words.
+    const target = this.#typingTarget.getBoundingClientRect();
+    const marker = this.#typingNext.getBoundingClientRect();
+    this.#typingInput.style.left = `${marker.left - target.left - this.#typingTarget.clientLeft}px`;
+    this.#typingInput.style.top = `${marker.top - target.top - this.#typingTarget.clientTop}px`;
   }
 
   renderPracticeTranslation(translation: string) {

@@ -3,6 +3,7 @@ import { maxAnswerLength } from "./answers.ts";
 export interface TypingMatch {
   available: boolean;
   prefix: string;
+  prefixOffsets: ReadonlyArray<{ from: number; delta: number }>;
   incorrect: string;
   matchedEnd: number;
   nextEnd: number;
@@ -25,6 +26,7 @@ export function matchTyping(expected: string, draft: string): TypingMatch {
     return {
       available: false,
       prefix: "",
+      prefixOffsets: [],
       incorrect: "",
       matchedEnd: 0,
       nextEnd: 0,
@@ -35,6 +37,7 @@ export function matchTyping(expected: string, draft: string): TypingMatch {
   const answer = lettersAndNumbers(draft);
   let end = 0;
   let prefix = "";
+  const prefixOffsets: { from: number; delta: number }[] = [];
   for (const part of lettersAndNumbers(expected)) {
     const typed = answer.next().value;
     prefix += expected.slice(end, part.index);
@@ -42,6 +45,7 @@ export function matchTyping(expected: string, draft: string): TypingMatch {
       return {
         available: true,
         prefix,
+        prefixOffsets,
         incorrect: typed?.segment ?? "",
         matchedEnd: part.index,
         nextEnd: part.index + part.segment.length,
@@ -51,6 +55,9 @@ export function matchTyping(expected: string, draft: string): TypingMatch {
     }
     prefix += typed.segment;
     end = part.index + part.segment.length;
+    // The draft may use a different Unicode representation for the same grapheme.
+    if (typed.segment.length !== part.segment.length)
+      prefixOffsets.push({ from: end, delta: prefix.length - end });
   }
 
   const available = end > 0;
@@ -58,6 +65,7 @@ export function matchTyping(expected: string, draft: string): TypingMatch {
   return {
     available,
     prefix: available ? prefix + expected.slice(end) : "",
+    prefixOffsets,
     incorrect,
     matchedEnd: available ? expected.length : 0,
     nextEnd: available ? expected.length : 0,

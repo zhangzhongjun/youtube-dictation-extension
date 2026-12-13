@@ -1,0 +1,34 @@
+# Changelog
+
+This file records notable changes to YouTube Dictation. It follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- Hover over or focus the primary caption to replay the current line or start Dictation or Typing Practice at that exact line.
+- Select English words while watching or in Typing Practice to see offline Simplified Chinese definitions and the original caption.
+- Optionally save selected words and their original captions to a Notion database, with automatic saving and an undo action. A configured URL column can also receive a timestamped YouTube link. Notion saving and auto-save are off by default. See the [Notion setup guide](docs/usage.md#notion-vocabulary) and [privacy notice](docs/privacy.md).
+
+### Changed
+
+- Viewing captions use shadowed text without a persistent background and leave room for YouTube's progress bar and player controls.
+
+### Fixed
+
+- Practice keeps the current line and typing draft when the video returns after a mid-roll ad.
+
+## [0.1.1] - 2026-12-11
+
+### Added
+
+- First public Chrome extension ZIP, with synchronized karaoke captions and an optional second subtitle line.
+- Dictation with per-line playback, replay, and word-level feedback.
+- Typing Practice with visible captions and character-level feedback.
+- Local settings and dictation progress.
+
+[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/zhangzhongjun/youtube-dictation-extension/releases/tag/v0.1.1

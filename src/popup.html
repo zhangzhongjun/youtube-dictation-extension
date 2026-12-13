@@ -110,6 +110,59 @@
           </p>
         </fieldset>
       </details>
+
+      <details id="notion-panel">
+        <summary>Notion vocabulary</summary>
+        <form id="notion-form" aria-describedby="notion-disclosure">
+          <fieldset id="notion-settings" disabled>
+            <div class="checks">
+              <label
+                ><input id="notion-enabled" type="checkbox" role="switch" />
+                Enable Notion vocabulary</label
+              >
+              <label
+                ><input id="notion-auto" type="checkbox" role="switch" />
+                Auto-save selected words</label
+              >
+            </div>
+            <p id="notion-disclosure">
+              Saves the word and its original caption to your Notion database.
+              An optional Source column stores a video link.
+            </p>
+            <div class="fields">
+              <label>
+                Notion database link or ID
+                <input
+                  id="notion-database"
+                  type="text"
+                  maxlength="2048"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                />
+              </label>
+              <label>
+                Internal integration token
+                <input
+                  id="notion-token"
+                  type="password"
+                  maxlength="512"
+                  autocomplete="off"
+                  spellcheck="false"
+                  required
+                />
+              </label>
+            </div>
+            <div class="notion-actions">
+              <button id="notion-test" type="submit">Test connection</button>
+              <button id="notion-connect" type="submit">
+                Save Notion settings
+              </button>
+            </div>
+            <p id="notion-status" role="status"></p>
+          </fieldset>
+        </form>
+      </details>
       <p id="error" role="alert" hidden></p>
     </main>
   </body>

@@ -6,11 +6,26 @@ import { resolve, join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
 import type { BrowserContext, Locator, Page, Route } from "playwright";
-import type { Progress } from "../../src/core/preferences.ts";
+import type { Preferences, Progress } from "../../src/core/preferences.ts";
+import { notionMessage } from "../../src/notion-messages.ts";
 
 const host = "https://www.youtube.com";
 const first = "Fixt0000001";
 const second = "Fixt0000002";
+
+type DictionaryTestWorker = typeof globalThis & {
+  dictionaryFixture: { release: () => void; fail: () => void; reads: number };
+};
+
+type NotionTestWorker = typeof globalThis & {
+  notionFixture: {
+    writes: unknown[];
+    rejectWrites: boolean;
+    rejectUndo: boolean;
+    trashed: string[];
+    reads: number;
+  };
+};
 
 async function extension(run: (context: BrowserContext) => Promise<void>) {
   const profile = await mkdtemp(join(tmpdir(), "youtube-dictation-"));
@@ -187,6 +202,730 @@ async function move(page: Page, time: number) {
     video.currentTime = seconds;
   }, time);
   await page.waitForFunction(() => !document.querySelector("video")?.seeking);
+}
+
+test(
+  "holds a caption for line actions and starts both practice modes at that cue",
+  { timeout: 25000 },
+  async () => {
+    await extension(async (context) => {
+      let deliverTiming = () => {};
+      const timing = new Promise<void>((resolve) => {
+        deliverTiming = resolve;
+      });
+      await routeInteractiveCaptions(context, timing);
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(host + "/watch?v=" + first);
+      const video = page.locator("video");
+      const overlay = page.locator("youtube-dictation");
+      const caption = overlay.locator(".primary");
+      const actions = overlay.getByRole("group", { name: "Caption actions" });
+      await page.waitForFunction(
+        () => document.querySelector("video")!.readyState >= 2,
+      );
+      await move(page, 0.65);
+      await caption.getByText("world", { exact: true }).waitFor();
+      assert.equal(await actions.isVisible(), false);
+      const progress = page.getByRole("button", { name: "Native progress" });
+      const captionBounds = await caption.boundingBox();
+      const progressBounds = await progress.boundingBox();
+      assert(
+        captionBounds &&
+          progressBounds &&
+          captionBounds.y + captionBounds.height <= progressBounds.y,
+        `the caption must clear the native progress bar hit area: ${JSON.stringify({ captionBounds, progressBounds })}`,
+      );
+      await progress.click();
+
+      await video.evaluate((media: HTMLVideoElement) => media.play());
+      await caption.hover();
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        false,
+      );
+      await actions.waitFor({ timeout: 3000 });
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        true,
+      );
+      const replay = actions.getByRole("button", { name: "Replay line" });
+      await replay.hover();
+      await page.waitForTimeout(320);
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        true,
+      );
+      await page.locator("h1").hover();
+      await page.waitForFunction(
+        () => !document.querySelector("video")!.paused,
+      );
+
+      await move(page, 0.9);
+      await caption.hover();
+      await replay.click();
+      const replayed = await video.evaluate((media: HTMLVideoElement) => ({
+        time: media.currentTime,
+        paused: media.paused,
+      }));
+      assert(replayed.time >= 0.4 && replayed.time < 0.7 && !replayed.paused);
+
+      await move(page, 2.65);
+      await caption.getByText("tried", { exact: true }).hover();
+      await actions.waitFor();
+      const timingResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes("/api/timedtext") &&
+          response.url().includes("kind=asr"),
+      );
+      deliverTiming();
+      await timingResponse;
+      await page.waitForTimeout(150);
+      assert.equal(
+        await actions.isVisible(),
+        true,
+        "late word timing should preserve the held line",
+      );
+      await actions
+        .getByRole("button", { name: "Dictation", exact: true })
+        .click();
+      assert.equal(await caption.isVisible(), false);
+      const answer = overlay.getByRole("textbox", {
+        name: "Type what you heard",
+      });
+      await answer.waitFor();
+      assert.match(
+        await overlay.locator(".practice-heading").innerText(),
+        /Line 2 of 3/,
+      );
+      assert(
+        !(await overlay.locator(".practice").innerText()).includes(
+          "We tried again.",
+        ),
+      );
+      await answer.fill("We tried again.");
+      await answer.press("Enter");
+      await page.waitForFunction(() =>
+        document
+          .querySelector("youtube-dictation")
+          ?.shadowRoot?.querySelector(".practice-heading")
+          ?.textContent?.includes("Line 3 of 3"),
+      );
+      await overlay.getByRole("button", { name: "Exit", exact: true }).click();
+
+      await move(page, 2.65);
+      await page
+        .getByRole("button", { name: "Native settings", exact: true })
+        .focus();
+      await page.keyboard.press("Tab");
+      assert.equal(
+        await caption
+          .getByRole("button", { name: "We", exact: true })
+          .evaluate((button) => button.matches(":focus")),
+        true,
+      );
+      await actions.waitFor();
+      const typing = actions.getByRole("button", { name: "Typing Practice" });
+      await typing.press("Enter");
+      await overlay
+        .getByRole("textbox", { name: "Copy the caption" })
+        .waitFor();
+      assert.match(
+        await overlay.locator(".practice-heading").innerText(),
+        /Line 2 of 3/,
+      );
+      assert.equal(
+        await overlay.locator(".typing-display").textContent(),
+        "We tried again.",
+      );
+      await overlay.getByRole("button", { name: "Exit", exact: true }).click();
+
+      await move(page, 2.65);
+      await video.evaluate((media: HTMLVideoElement) => media.play());
+      await caption.getByText("tried", { exact: true }).hover();
+      await actions.waitFor();
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        true,
+      );
+      await page
+        .locator("#movie_player")
+        .evaluate((player) => player.classList.add("ad-showing"));
+      await actions.waitFor({ state: "hidden" });
+      await page.locator("h1").hover();
+      await page
+        .locator("#movie_player")
+        .evaluate((player) => player.classList.remove("ad-showing"));
+      await page.waitForTimeout(300);
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        true,
+      );
+    });
+  },
+);
+
+test(
+  "looks up real offline senses without highlights and isolates keyboard and lifecycle events",
+  { timeout: 25000 },
+  async () => {
+    await extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const worker = context.serviceWorkers()[0];
+      await worker.evaluate(() => {
+        const fetchAsset = globalThis.fetch;
+        let release: () => void = () => {};
+        let fail: () => void = () => {};
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const failure = new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        const dictionary = { release, fail, reads: 0 };
+        Object.assign(globalThis, { dictionaryFixture: dictionary });
+        globalThis.fetch = async (...args) => {
+          dictionary.reads += 1;
+          if (dictionary.reads === 1) {
+            await failure;
+            throw new Error("Fixture dictionary read failed");
+          }
+          await gate;
+          return fetchAsset(...args);
+        };
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(host + "/watch?v=" + first);
+      const video = page.locator("video");
+      const overlay = page.locator("youtube-dictation");
+      const caption = overlay.locator(".primary");
+      const card = overlay.getByRole("dialog");
+      await page.waitForFunction(
+        () => document.querySelector("video")!.readyState >= 2,
+      );
+      await move(page, 0.65);
+      const hello = caption.getByRole("button", { name: "Hello", exact: true });
+      const world = caption.getByRole("button", { name: "world", exact: true });
+      await hello.waitFor();
+      const dictionaryAsset = await worker.evaluate(() => ({
+        url: chrome.runtime.getURL("ecdict.json.gz"),
+        reads: (globalThis as DictionaryTestWorker).dictionaryFixture.reads,
+      }));
+      assert.equal(dictionaryAsset.reads, 0);
+      assert.equal(
+        await page.evaluate(
+          (url) =>
+            fetch(url).then(
+              (response) => response.ok,
+              () => false,
+            ),
+          dictionaryAsset.url,
+        ),
+        false,
+      );
+      assert.equal(await caption.textContent(), "Hello world!");
+      assert.equal(await caption.locator(".current").count(), 0);
+      await hello.click();
+      await card.getByText("Loading dictionary…").waitFor();
+      await worker.evaluate(() =>
+        (globalThis as DictionaryTestWorker).dictionaryFixture.fail(),
+      );
+      await card
+        .getByText("The offline dictionary could not load.", { exact: false })
+        .waitFor();
+      await hello.click();
+      await card.getByText("Loading dictionary…").waitFor();
+      await world.click();
+      await card.getByRole("heading", { name: "world", exact: true }).waitFor();
+      await worker.evaluate(() =>
+        (globalThis as DictionaryTestWorker).dictionaryFixture.release(),
+      );
+      await card.getByText(/世界/).first().waitFor();
+      assert(!(await card.innerText()).includes("喂, 嘿"));
+      await card.getByText("Hello world!", { exact: true }).waitFor();
+      const bounds = await card.boundingBox();
+      const line = await caption.boundingBox();
+      assert(bounds && line && bounds.y + bounds.height <= line.y);
+      await page.locator("h1").click();
+      await card.waitFor({ state: "hidden" });
+      await page.waitForTimeout(300);
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        true,
+      );
+
+      await world.focus();
+      await page.keyboard.press("Space");
+      await card.getByText(/世界/).first().waitFor();
+      const close = card.getByRole("button", { name: "Close dictionary" });
+      assert.equal(
+        await close.evaluate((button) => button.matches(":focus")),
+        true,
+      );
+      await page.keyboard.press("Escape");
+      await card.waitFor({ state: "hidden" });
+      assert.equal(
+        await world.evaluate((button) => button.matches(":focus")),
+        true,
+      );
+      assert.equal(
+        await page
+          .locator("#movie_player")
+          .getAttribute("data-caption-key-events"),
+        "",
+      );
+
+      await video.evaluate((media: HTMLVideoElement) => media.play());
+      await world.click();
+      await card.getByText(/世界/).first().waitFor();
+      await page.locator("h1").hover();
+      await page.waitForTimeout(300);
+      assert.equal(await card.isVisible(), true);
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        true,
+      );
+      await move(page, 2.65);
+      await card.waitFor({ state: "hidden" });
+      assert.equal(
+        await video.evaluate((media: HTMLVideoElement) => media.paused),
+        true,
+      );
+
+      await page.getByRole("button", { name: "Enter test fullscreen" }).click();
+      await page.waitForFunction(
+        () => !!document.fullscreenElement?.querySelector("youtube-dictation"),
+      );
+      await move(page, 4.1);
+      await caption
+        .getByRole("button", { name: "madeupwordzzz", exact: true })
+        .click();
+      await card
+        .getByText("No Chinese dictionary entry for this word.")
+        .waitFor();
+      await card.getByRole("button", { name: "Close dictionary" }).click();
+      await card.waitFor({ state: "hidden" });
+      await page.evaluate(() => document.exitFullscreen());
+      await page.evaluate(() => {
+        document
+          .querySelector("#full-bleed-container")!
+          .append(document.querySelector("#player")!);
+        document.querySelector("ytd-watch-flexy")!.setAttribute("theater", "");
+      });
+      await move(page, 2.65);
+      await caption.getByRole("button", { name: "tried", exact: true }).click();
+      await card.getByRole("heading", { name: "tried", exact: true }).waitFor();
+      await page.evaluate((id) => {
+        history.pushState({}, "", "/watch?v=" + id);
+        document.dispatchEvent(new Event("yt-navigate-finish"));
+      }, second);
+      await card.waitFor({ state: "hidden" });
+      await move(page, 0.65);
+      await caption.getByText("Another", { exact: true }).waitFor();
+      const cc = page.getByRole("button", { name: "Native CC" });
+      assert(await cc.isVisible());
+      assert.equal(
+        await worker.evaluate(
+          () => (globalThis as DictionaryTestWorker).dictionaryFixture.reads,
+        ),
+        2,
+      );
+    });
+  },
+);
+
+test(
+  "tests and saves Notion settings in the popup and keeps manual and automatic saves independent",
+  { timeout: 25000 },
+  () =>
+    extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const worker = context.serviceWorkers()[0];
+      const database = "11111111-1111-1111-1111-111111111111";
+      const source = "22222222-2222-2222-2222-222222222222";
+      const token = "fixture-token";
+      await worker.evaluate(
+        ({ database, source, token }) => {
+          const fixture = {
+            writes: [] as unknown[],
+            rejectWrites: false,
+            rejectUndo: false,
+            trashed: [] as string[],
+            reads: 0,
+          };
+          Object.assign(globalThis, { notionFixture: fixture });
+          chrome.permissions.request = (async (
+            requested: chrome.permissions.Permissions,
+          ) =>
+            requested.origins?.join() === "https://api.notion.com/*" &&
+            chrome.runtime.getManifest().optional_host_permissions?.join() ===
+              "https://api.notion.com/*") as typeof chrome.permissions.request;
+          chrome.permissions.contains = (async () =>
+            true) as typeof chrome.permissions.contains;
+          const fetchAsset = globalThis.fetch;
+          globalThis.fetch = async (input, init) => {
+            const url = String(input);
+            if (!url.startsWith("https://api.notion.com/"))
+              return fetchAsset(input, init);
+            if (
+              new Headers(init?.headers).get("Authorization") !==
+              `Bearer ${token}`
+            )
+              return new Response(null, { status: 401 });
+            if (url.endsWith(`/databases/${database}`)) {
+              fixture.reads++;
+              return Response.json({ data_sources: [{ id: source }] });
+            }
+            if (url.endsWith(`/data_sources/${source}`))
+              return Response.json({
+                properties: {
+                  Word: { type: "title", id: "title" },
+                  Context: { type: "rich_text", id: "ctx" },
+                  Source: { type: "url", id: "src" },
+                },
+              });
+            if (url.endsWith("/pages")) {
+              if (fixture.rejectWrites)
+                return new Response(null, { status: 403 });
+              fixture.writes.push(JSON.parse(String(init?.body)));
+              const id = `44444444-4444-4444-4444-${String(fixture.writes.length).padStart(12, "0")}`;
+              return Response.json({ object: "page", id });
+            }
+            if (init?.method === "PATCH" && url.includes("/pages/")) {
+              if (fixture.rejectUndo)
+                return new Response(null, { status: 403 });
+              const id = url.split("/").at(-1)!;
+              if (JSON.parse(String(init.body)).in_trash === true)
+                fixture.trashed.push(id);
+              return Response.json({ object: "page", id, in_trash: true });
+            }
+            return new Response(null, { status: 404 });
+          };
+        },
+        { database, source, token },
+      );
+      const writes = () =>
+        worker.evaluate(
+          () => (globalThis as NotionTestWorker).notionFixture.writes,
+        );
+      const trashed = () =>
+        worker.evaluate(
+          () => (globalThis as NotionTestWorker).notionFixture.trashed,
+        );
+
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(`${host}/watch?v=${first}&list=private#fragment`);
+      await move(page, 0.65);
+      const overlay = page.locator("youtube-dictation");
+      const card = overlay.getByRole("dialog");
+      const hello = overlay
+        .locator(".primary")
+        .getByRole("button", { name: "Hello", exact: true });
+      await hello.click();
+      await card.locator(".dictionary-senses li").first().waitFor();
+      assert.deepEqual(await writes(), []);
+      await card.getByRole("button", { name: "Close dictionary" }).click();
+
+      const popup = await openToolbar(context);
+      popup.setDefaultTimeout(5000);
+      await popup.getByText("Notion vocabulary", { exact: true }).click();
+      const enabled = popup.getByRole("switch", {
+        name: "Enable Notion vocabulary",
+      });
+      const auto = popup.getByRole("switch", {
+        name: "Auto-save selected words",
+      });
+      const input = popup.getByLabel("Notion database link or ID");
+      const tokenField = popup.getByLabel("Internal integration token");
+      const testConnection = popup.getByRole("button", {
+        name: "Test connection",
+      });
+      const saveSettings = popup.getByRole("button", {
+        name: "Save Notion settings",
+      });
+      const link = `https://app.notion.com/p/${database.replaceAll("-", "")}?v=${source}`;
+      assert.equal(await enabled.isChecked(), false);
+      await input.fill(link);
+      await tokenField.fill("wrong-token");
+      await testConnection.click();
+      await popup.getByText(/Notion rejected the token/).waitFor();
+      await tokenField.fill(token);
+      await testConnection.click();
+      await popup.getByText(/Token and database verified/).waitFor();
+      assert.equal(await enabled.isChecked(), false);
+      assert.deepEqual(await writes(), []);
+      assert.equal(
+        await worker.evaluate(
+          () => (globalThis as NotionTestWorker).notionFixture.reads,
+        ),
+        1,
+      );
+      await popup.reload();
+      await popup.getByText(/Token and database verified/).waitFor();
+      assert.equal(await input.inputValue(), link);
+      assert.equal(await tokenField.inputValue(), "");
+      await saveSettings.click();
+      await popup.getByText("Notion settings saved.").waitFor();
+      assert.equal(await tokenField.inputValue(), "");
+      assert.equal(
+        await worker.evaluate(async () =>
+          JSON.stringify(await chrome.storage.local.get()).includes(
+            "fixture-token",
+          ),
+        ),
+        false,
+      );
+
+      await enabled.check();
+      await auto.waitFor();
+      await page.bringToFront();
+      await hello.evaluate((button: HTMLButtonElement) => button.click());
+      await card.locator(".dictionary-senses li").first().waitFor();
+      assert.deepEqual(await writes(), []);
+      await hello.click();
+      const saveWord = card.getByRole("button", { name: "Save to Notion" });
+      const undoSave = card.getByRole("button", { name: "Undo save" });
+      const saveStatus = card.locator(".notion-save-status");
+      const saveIcon = () =>
+        saveStatus.evaluate((status) => {
+          const icon = getComputedStyle(status, "::before");
+          return icon.content;
+        });
+      await saveWord.waitFor();
+      assert.equal(await undoSave.isVisible(), false);
+      assert.equal(await saveIcon(), "none");
+      assert.deepEqual(await writes(), []);
+      await saveWord.evaluate((button: HTMLButtonElement) => button.click());
+      assert.deepEqual(await writes(), []);
+      await saveWord.click();
+      await card.getByText("Saved to Notion.").waitFor();
+      assert.match(await saveIcon(), /^"✓"/);
+      assert.equal(await saveWord.isDisabled(), true);
+      assert.deepEqual(await writes(), [
+        {
+          parent: { type: "data_source_id", data_source_id: source },
+          properties: {
+            title: { title: [{ type: "text", text: { content: "Hello" } }] },
+            ctx: {
+              rich_text: [{ type: "text", text: { content: "Hello world!" } }],
+            },
+            src: { url: `${host}/watch?v=${first}&t=0s` },
+          },
+        },
+      ]);
+      await undoSave.evaluate((button: HTMLButtonElement) => button.click());
+      assert.deepEqual(await trashed(), []);
+      await worker.evaluate(() => {
+        (globalThis as NotionTestWorker).notionFixture.rejectUndo = true;
+      });
+      await undoSave.click();
+      await card.getByText(/Update content/).waitFor();
+      assert.equal(await undoSave.isEnabled(), true);
+      assert.equal(await saveWord.isDisabled(), true);
+      assert.deepEqual(await trashed(), []);
+      await worker.evaluate(() => {
+        (globalThis as NotionTestWorker).notionFixture.rejectUndo = false;
+      });
+      await undoSave.click();
+      await card.getByText("Notion save undone.").waitFor();
+      assert.equal(await undoSave.isVisible(), false);
+      assert.equal(await saveWord.isEnabled(), true);
+      assert.deepEqual(await trashed(), [
+        "44444444-4444-4444-4444-000000000001",
+      ]);
+
+      await worker.evaluate(() => {
+        (globalThis as NotionTestWorker).notionFixture.rejectWrites = true;
+      });
+      await auto.check();
+      await popup
+        .getByText("Notion vocabulary and auto-save are on.")
+        .waitFor();
+      await page.bringToFront();
+      await hello.focus();
+      await page.keyboard.press("Enter");
+      await card.getByText(/Check that the Notion integration/).waitFor();
+      assert.match(await saveIcon(), /^"✕"/);
+      assert.equal(await undoSave.isVisible(), false);
+      assert.equal(await saveWord.isEnabled(), true);
+      await card.locator(".dictionary-senses li").first().waitFor();
+
+      await worker.evaluate(() => {
+        (globalThis as NotionTestWorker).notionFixture.rejectWrites = false;
+      });
+      await card.getByRole("button", { name: "Close dictionary" }).click();
+      await popup.getByRole("button", { name: "Typing Practice" }).click();
+      const draft = overlay.getByRole("textbox", { name: "Copy the caption" });
+      await draft.pressSequentially("hellx");
+      const typingWord = overlay
+        .locator(".typing-display")
+        .getByRole("button", { name: "world", exact: true });
+      await typingWord.click();
+      await card.getByText("Saved to Notion.").waitFor();
+      assert.match(await saveIcon(), /^"✓"/);
+      assert.equal(await draft.inputValue(), "hellx");
+      const saved = await writes();
+      assert.equal(saved.length, 2);
+      assert.match(JSON.stringify(saved[1]), /Hello world!/);
+      assert.doesNotMatch(JSON.stringify(saved[1]), /hellx/);
+      await undoSave.click();
+      await card.getByText("Notion save undone.").waitFor();
+      assert.equal(await draft.inputValue(), "hellx");
+      assert.deepEqual(await trashed(), [
+        "44444444-4444-4444-4444-000000000001",
+        "44444444-4444-4444-4444-000000000002",
+      ]);
+
+      await enabled.uncheck();
+      await popup.getByText("Notion vocabulary is off.").waitFor();
+      await popup.reload();
+      if (
+        !(await popup
+          .locator("#notion-panel")
+          .evaluate((panel: HTMLDetailsElement) => panel.open))
+      )
+        await popup.getByText("Notion vocabulary", { exact: true }).click();
+      await input.waitFor();
+      assert.equal(await input.inputValue(), link);
+      assert.equal(await tokenField.inputValue(), "");
+      await testConnection.click();
+      await popup.getByText(/Token and database verified/).waitFor();
+      await page.bringToFront();
+      await typingWord.click();
+      await card.locator(".dictionary-senses li").first().waitFor();
+      assert.equal(await saveWord.isVisible(), false);
+      assert.deepEqual(await writes(), saved);
+
+      await enabled.check();
+      await popup
+        .getByText("Notion vocabulary and auto-save are on.")
+        .waitFor();
+      await page.bringToFront();
+      await page.evaluate((id) => {
+        history.pushState({}, "", `/watch?v=${id}`);
+        document.dispatchEvent(new Event("yt-navigate-finish"));
+      }, second);
+      await card.waitFor({ state: "hidden" });
+      await move(page, 0.65);
+      await overlay
+        .locator(".primary")
+        .getByRole("button", { name: "Another", exact: true })
+        .click();
+      await card
+        .getByRole("heading", { name: "Another", exact: true })
+        .waitFor();
+      const status = card.locator(".notion-save-status");
+      await status.filter({ hasText: /^(?!Saving to Notion).+/ }).waitFor();
+      assert.equal(await status.textContent(), "Saved to Notion.");
+      assert.deepEqual((await writes()).slice(saved.length), [
+        {
+          parent: { type: "data_source_id", data_source_id: source },
+          properties: {
+            title: { title: [{ type: "text", text: { content: "Another" } }] },
+            ctx: {
+              rich_text: [
+                { type: "text", text: { content: "Another video." } },
+              ],
+            },
+            src: { url: `${host}/watch?v=${second}&t=0s` },
+          },
+        },
+      ]);
+      const videoChecks = await worker.evaluate(
+        async ({ type, videoIds }) => {
+          const [tab] = await chrome.tabs.query({
+            active: true,
+            currentWindow: true,
+          });
+          return Promise.all(
+            videoIds.map((videoId) =>
+              chrome.tabs.sendMessage(
+                tab.id!,
+                { type, videoId },
+                { frameId: 0 },
+              ),
+            ),
+          );
+        },
+        { type: notionMessage.checkVideo, videoIds: [first, second] },
+      );
+      assert.deepEqual(videoChecks, [false, true]);
+    }),
+);
+
+async function routeInteractiveCaptions(
+  context: BrowserContext,
+  timing?: Promise<void>,
+) {
+  const data = silentWav();
+  await context
+    .serviceWorkers()[0]
+    .evaluate(() =>
+      chrome.storage.local.set({ settings: { karaoke: false, offsetMs: 250 } }),
+    );
+  await context.route(host + "/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/watch")
+      return route.fulfill({
+        contentType: "text/html",
+        body: fixture
+          .replace(
+            "<ytd-watch-flexy>",
+            "<h1>Watch fixture</h1><ytd-watch-flexy>",
+          )
+          .replace(
+            '<div class="ytp-right-controls"',
+            `<div class="ytp-chrome-bottom" style="position:absolute;inset:auto 0 0;height:34px;z-index:100;pointer-events:none">
+                <button class="ytp-progress-bar-padding" style="position:absolute;inset:auto 0 30px;height:64px;opacity:0;pointer-events:auto">Native progress</button>
+              </div>
+              <div class="ytp-right-controls"`,
+          )
+          .replace(
+            'const player = document.getElementById("movie_player");',
+            `
+            const player = document.getElementById("movie_player");
+            player.dataset.captionKeyEvents = "";
+            for (const type of ["keydown", "keypress", "keyup"])
+              window.addEventListener(type, (event) => {
+                if (["Space", "Escape"].includes(event.code))
+                  player.dataset.captionKeyEvents += event.code + ":" + type + " ";
+              }, true);
+          `,
+          ),
+      });
+    if (url.pathname === "/fixture.wav") return mediaResponse(route, data);
+    if (url.pathname !== "/api/timedtext") return route.abort();
+    const automatic = url.searchParams.get("kind") === "asr";
+    if (automatic) await timing;
+    const events =
+      url.searchParams.get("v") === second
+        ? other
+        : [
+            { ...english[0], dDurationMs: 1500 },
+            {
+              tStartMs: 2050,
+              dDurationMs: 1500,
+              segs: automatic
+                ? [
+                    { utf8: "We", tOffsetMs: 0 },
+                    { utf8: " tried", tOffsetMs: 350 },
+                    { utf8: " again.", tOffsetMs: 850 },
+                  ]
+                : [{ utf8: "We tried again." }],
+            },
+            {
+              tStartMs: 3650,
+              dDurationMs: 750,
+              segs: [{ utf8: "A madeupwordzzz." }],
+            },
+          ];
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ events }),
+    });
+  });
 }
 
 function withNativeCaptions(html: string, rows: [number, string][]) {
@@ -517,9 +1256,14 @@ test(
       assert.deepEqual(
         await caption.evaluate((element) => {
           const css = getComputedStyle(element);
-          return [css.backgroundColor, css.color, css.pointerEvents];
+          return [
+            css.backgroundColor,
+            css.color,
+            css.pointerEvents,
+            getComputedStyle(element.parentElement!).pointerEvents,
+          ];
         }),
-        ["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)", "none"],
+        ["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)", "auto", "none"],
       );
       assert.notEqual(
         await caption.evaluate(
@@ -539,8 +1283,16 @@ test(
         false,
       );
       assert.equal(
-        await overlay.locator("button:visible, summary:visible").count(),
+        await overlay
+          .locator("button:visible:not(.caption-word), summary:visible")
+          .count(),
         0,
+      );
+      assert.equal(
+        await caption
+          .getByRole("button", { name: "world", exact: true })
+          .count(),
+        1,
       );
       assert.equal(
         await caption
@@ -951,8 +1703,16 @@ test(
       );
       await primary.waitFor();
       assert.equal(
-        await overlay.locator("button:visible, summary:visible").count(),
+        await overlay
+          .locator("button:visible:not(.caption-word), summary:visible")
+          .count(),
         0,
+      );
+      assert.equal(
+        await primary
+          .getByRole("button", { name: "stays", exact: true })
+          .count(),
+        1,
       );
       await page.evaluate(() => document.exitFullscreen());
 
@@ -1085,6 +1845,225 @@ test(
       await page.setViewportSize({ width: 300, height: 900 });
       assert((await lineCount(typing)) > 1);
       assert((await lineCount(secondLine)) > 1);
+    });
+  },
+);
+
+test(
+  "keeps the same Typing Practice exercise after mid-roll media returns",
+  { timeout: 20000 },
+  async () => {
+    await extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const ad = silentWav();
+      await context.route(host + "/midroll.wav", (route) =>
+        mediaResponse(route, ad),
+      );
+      await context.serviceWorkers()[0].evaluate(async () => {
+        const { settings } = await chrome.storage.local.get<{
+          settings: Partial<Preferences>;
+        }>("settings");
+        await chrome.storage.local.set({
+          settings: { ...settings, speed: 0.5 },
+        });
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(host + "/watch?v=" + first);
+      await move(page, 2.65);
+      const overlay = page.locator("youtube-dictation");
+      const line = overlay.locator(".practice-heading strong");
+      const input = overlay.getByRole("textbox", { name: "Copy the caption" });
+      const media = page.locator("#movie_player video");
+      const cueEnd = 3.8; // Second cue ends at 3.55s, plus the fixture's offset.
+      const popup = await openToolbar(context);
+      await popup.getByRole("button", { name: "Typing Practice" }).click();
+      await input.fill("We tr");
+      assert.equal(await line.textContent(), "Line 2 of 3");
+      assert.equal(await overlay.getAttribute("data-phase"), "playing");
+
+      // Swap the source on the existing video, like a player reusing its media element.
+      const { resumeTime, adTime } = await media.evaluate(
+        async (video: HTMLVideoElement) => {
+          const resumeTime = video.currentTime;
+          video.closest("#movie_player")!.classList.add("ad-showing");
+          video.src = "/midroll.wav";
+          await video.play();
+          return { resumeTime, adTime: video.currentTime };
+        },
+      );
+      assert(resumeTime >= 2.2 && resumeTime < cueEnd, String(resumeTime));
+      assert(adTime < 0.5, `Ad media should start near zero, got ${adTime}s`);
+
+      // The player can clear the ad class while its media is still playing.
+      const adPlayback = await media.evaluate(
+        async (video: HTMLVideoElement) => {
+          const events: string[] = [];
+          const listeners = new AbortController();
+          const record = (event: Event) => events.push(event.type);
+          const options = { signal: listeners.signal };
+          video.addEventListener("seeking", record, options);
+          video.addEventListener("pause", record, options);
+          video.closest("#movie_player")!.classList.remove("ad-showing");
+          await new Promise<void>((resolve) => setTimeout(resolve, 250));
+          listeners.abort();
+          return {
+            source: video.currentSrc,
+            seeking: video.seeking,
+            paused: video.paused,
+            events,
+          };
+        },
+      );
+      assert.deepEqual(
+        adPlayback,
+        {
+          source: host + "/midroll.wav",
+          seeking: false,
+          paused: false,
+          events: [],
+        },
+        "Clearing the ad class must leave the ad playing until its source changes",
+      );
+
+      await media.evaluate(async (video: HTMLVideoElement, time) => {
+        const metadata = new Promise<void>((resolve) =>
+          video.addEventListener("loadedmetadata", () => resolve(), {
+            once: true,
+          }),
+        );
+        video.src = "/fixture.wav";
+        await metadata;
+        await new Promise<void>((resolve) => setTimeout(resolve, 60));
+        const restored = new Promise<void>((resolve) =>
+          video.addEventListener("seeked", () => resolve(), { once: true }),
+        );
+        video.currentTime = time;
+        await restored;
+        await video.play();
+      }, resumeTime);
+      await page.waitForFunction((end) => {
+        const video = document.querySelector("video")!;
+        return video.paused || video.currentTime >= end + 0.25;
+      }, cueEnd);
+
+      assert.equal(
+        await input.isVisible(),
+        true,
+        "Typing Practice should remain open when the main media returns",
+      );
+      assert.equal(await line.textContent(), "Line 2 of 3");
+      assert.equal(await input.inputValue(), "We tr");
+      assert.equal(await overlay.getAttribute("data-phase"), "input");
+      const boundary = await media.evaluate((video: HTMLVideoElement) => ({
+        paused: video.paused,
+        time: video.currentTime,
+      }));
+      assert.equal(boundary.paused, true);
+      assert(
+        boundary.time >= cueEnd && boundary.time < cueEnd + 0.15,
+        String(boundary.time),
+      );
+
+      // A second ad can replace the video element while the exercise is paused.
+      await media.evaluate(async (video: HTMLVideoElement) => {
+        const player = video.closest("#movie_player")!;
+        const ad = video.cloneNode() as HTMLVideoElement;
+        ad.src = "/midroll.wav";
+        player.classList.add("ad-interrupting");
+        video.replaceWith(ad);
+        document.dispatchEvent(new Event("yt-page-data-updated"));
+        await ad.play();
+        ad.pause();
+        const content = video.cloneNode() as HTMLVideoElement;
+        content.currentTime = video.currentTime;
+        ad.replaceWith(content);
+        document.dispatchEvent(new Event("yt-page-data-updated"));
+        await content.play();
+        player.classList.remove("ad-interrupting");
+        document.dispatchEvent(new Event("yt-page-data-updated"));
+      });
+      await input.waitFor();
+      assert.equal(await line.textContent(), "Line 2 of 3");
+      assert.equal(await input.inputValue(), "We tr");
+      assert.equal(await overlay.getAttribute("data-phase"), "input");
+      assert(await media.evaluate((video: HTMLVideoElement) => video.paused));
+
+      await move(page, 0.65);
+      await overlay.locator(".practice").waitFor({ state: "hidden" });
+      assert.equal(await overlay.getAttribute("data-phase"), "off");
+    });
+  },
+);
+
+test(
+  "looks up typed and pending words in Typing Practice without losing the draft",
+  { timeout: 20000 },
+  async () => {
+    await extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.setViewportSize({ width: 1000, height: 740 });
+      await page.goto(host + "/watch?v=" + first);
+      await move(page, 0.65);
+      const overlay = page.locator("youtube-dictation");
+      const popup = await openToolbar(context);
+      await popup.getByRole("button", { name: "Typing Practice" }).click();
+      const input = overlay.getByRole("textbox", { name: "Copy the caption" });
+      await input.pressSequentially("hellx");
+      const typing = overlay.locator(".typing-display");
+      const hello = typing.getByRole("button", { name: "Hello", exact: true });
+      const world = typing.getByRole("button", { name: "world", exact: true });
+      await hello.click();
+      const card = overlay.getByRole("dialog");
+      await card.getByRole("heading", { name: "Hello" }).waitFor();
+      await card.locator(".dictionary-senses li").first().waitFor();
+      assert.equal(
+        await card.locator(".dictionary-context").textContent(),
+        "Hello world!",
+      );
+      assert.equal(await input.inputValue(), "hellx");
+      assert.equal(
+        await input.evaluate((field) => field.matches(":focus")),
+        true,
+      );
+      await page.keyboard.press("Escape");
+      await card.waitFor({ state: "hidden" });
+      assert.equal(
+        await input.evaluate((field) => field.matches(":focus")),
+        true,
+      );
+      await page.keyboard.press("Backspace");
+      await page.keyboard.type("o");
+
+      await world.focus();
+      await page.keyboard.press("Space");
+      await card.getByText(/世界/).first().waitFor();
+      const close = card.getByRole("button", { name: "Close dictionary" });
+      assert.equal(
+        await close.evaluate((button) => button.matches(":focus")),
+        true,
+      );
+      await page.keyboard.press("Escape");
+      assert.equal(
+        await world.evaluate((button) => button.matches(":focus")),
+        true,
+      );
+      await world.click();
+      await card.getByRole("heading", { name: "world" }).waitFor();
+      assert.equal(await input.inputValue(), "hello");
+      await overlay.getByRole("button", { name: "Next", exact: true }).click();
+      await card.waitFor({ state: "hidden" });
+      const tried = typing.getByRole("button", { name: "tried", exact: true });
+      await page.getByRole("button", { name: "Enter test fullscreen" }).click();
+      await page.waitForFunction(
+        () => !!document.fullscreenElement?.querySelector("youtube-dictation"),
+      );
+      await tried.click();
+      await card.getByText(/尝试/).first().waitFor();
+      await card.getByRole("button", { name: "Close dictionary" }).click();
+      await card.waitFor({ state: "hidden" });
     });
   },
 );
@@ -1226,7 +2205,10 @@ test(
       assert.equal(await overlay.getAttribute("data-phase"), "playing");
       await overlay.getByText("¡Hola!", { exact: true }).waitFor();
       await input.pressSequentially("helx");
-      assert.equal(await caption.locator(".typed").textContent(), "hel");
+      assert.equal(
+        await caption.locator(".typed:visible").textContent(),
+        "hel",
+      );
       assert.equal(await caption.locator(".typing-next").textContent(), "x");
       assert.equal(await caption.textContent(), "helxo world!");
       await overlay.getByText("Correct the character at the marker.").waitFor();
@@ -1309,7 +2291,7 @@ test(
       );
       assert.equal(await overlay.getAttribute("data-phase"), "input");
       assert.equal(await input.inputValue(), "tryagain");
-      assert.equal(await caption.locator(".typed").textContent(), "");
+      assert.equal(await caption.locator(".typed:visible").count(), 0);
       await input.dispatchEvent("compositionend");
       await overlay.getByText("Line 3 of 3", { exact: true }).waitFor();
       assert.equal(
@@ -1703,6 +2685,22 @@ test(
           const caption = overlay.locator("#typing-caption");
           const line = overlay.locator(".practice-heading strong");
           const before = await line.textContent();
+          const word = overlay.locator(".typing-display .caption-word").first();
+          const name = await word.getAttribute("aria-label");
+          assert(name);
+          await word.click();
+          const dictionary = overlay.getByRole("dialog");
+          await dictionary
+            .getByRole("heading", { name, exact: true })
+            .waitFor();
+          assert.equal(
+            await dictionary.locator(".dictionary-context").textContent(),
+            await caption.textContent(),
+          );
+          await dictionary
+            .getByRole("button", { name: "Close dictionary" })
+            .click();
+          await dictionary.waitFor({ state: "hidden" });
           await overlay
             .getByRole("button", { name: "Copy segmentation log" })
             .click();

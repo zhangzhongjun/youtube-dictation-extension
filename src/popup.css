@@ -129,6 +129,8 @@ input {
 
 select,
 input[type="number"],
+#notion-settings .fields input,
+.notion-actions button,
 .practice button,
 #retry {
   min-width: 0;
@@ -260,4 +262,25 @@ input[type="checkbox"] {
 
 #error {
   color: var(--error);
+}
+
+#notion-settings .fields {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#notion-disclosure {
+  color: var(--muted);
+  margin: 4px 0 8px;
+  font-size: 12px;
+}
+
+.notion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#notion-status:not(:empty) {
+  margin-top: 8px;
 }

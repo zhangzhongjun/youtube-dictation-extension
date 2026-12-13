@@ -1,5 +1,6 @@
 import { defaults, validatedSettings } from "./core/preferences.ts";
 import type { Preferences } from "./core/preferences.ts";
+import "./notion-popup.ts";
 import { toolbarNamespace } from "./toolbar.ts";
 import type {
   ToolbarAction,

@@ -1,3 +1,4 @@
+import type { CaptionAction } from "./caption-controls.ts";
 import { compareAnswer } from "./core/answers.ts";
 import {
   activeCue,
@@ -14,7 +15,7 @@ import {
 } from "./core/observed-captions.ts";
 import { CuePlayback } from "./core/playback.ts";
 import { practice } from "./core/practice.ts";
-import type { Practice } from "./core/practice.ts";
+import type { Practice, PracticeMode } from "./core/practice.ts";
 import {
   defaults,
   transportActions,
@@ -29,6 +30,8 @@ import { segmentationLog } from "./core/segmentation-log.ts";
 import type { SegmentationPause } from "./core/segmentation-log.ts";
 import { segmentEnglishCues } from "./core/segmentation.ts";
 import { matchTyping } from "./core/typing.ts";
+import { notionMessage } from "./notion-messages.ts";
+import type { NotionSaveMode, NotionSaveReply } from "./notion-messages.ts";
 import { Overlay } from "./overlay.ts";
 import type { Action } from "./overlay.ts";
 import {
@@ -57,6 +60,11 @@ import { parseTranscript, readTranscript } from "./youtube/transcript.ts";
 
 const nativeCaptionAttribute = "data-youtube-dictation-captions";
 
+interface AdInterruption {
+  contentSource: string | undefined;
+  adSource?: string;
+}
+
 class WatchSession {
   readonly #id: string;
   readonly #overlay: Overlay;
@@ -67,8 +75,24 @@ class WatchSession {
   readonly #nativeCaptions = new NativeCaptionObserver(() =>
     this.#sampleNative(),
   );
+  readonly #adObserver = new MutationObserver(() => {
+    if (this.#isAd() !== this.#adShowing) this.mount(this.#player);
+  });
+  readonly #captionKeys = new Set<string>();
   #player: HTMLElement;
+  #adShowing = false;
+  #practiceInterrupted: AdInterruption | undefined;
+  #adRecoveryTimer: number | undefined;
+  #practiceContentSource: string | undefined;
   #video: HTMLVideoElement | null = null;
+  #heldCaption:
+    | {
+        video: HTMLVideoElement;
+        cue: Cue;
+        time: number;
+        pausedByExtension: boolean;
+      }
+    | undefined;
   #videoEvents = new AbortController();
   #sourceRequest = new AbortController();
   #secondaryRequest = new AbortController();
@@ -107,6 +131,14 @@ class WatchSession {
         void this.#updateSettings({ enabled: !this.#settings.enabled });
     });
     this.#overlay = new Overlay({
+      captions: {
+        hold: (cue) => this.#holdCaption(cue),
+        release: (cue) => this.#releaseCaption(cue),
+        valid: (cue) => this.#captionTarget(cue) >= 0,
+        action: (cue, action) => this.#captionAction(cue, action),
+        saveWord: (cue, word, mode, connectionId) =>
+          this.#saveWord(cue, word, mode, connectionId),
+      },
       action: (action) => this.action(action),
       edit: (text) => this.#edit(text),
       segmentationLog: () => this.#segmentationLog(),
@@ -120,12 +152,41 @@ class WatchSession {
         this.#updateSettings({ secondaryLanguage: language }),
     });
     this.#overlay.host.hidden = true;
+    this.#watchAds();
     this.mount(player);
     void this.#initialize();
   }
 
   get videoId() {
     return this.#id;
+  }
+
+  get interruptedByAd() {
+    return this.#practiceInterrupted !== undefined || this.#isAd();
+  }
+
+  async #saveWord(
+    cue: Cue,
+    word: string,
+    mode: NotionSaveMode,
+    connectionId?: string,
+  ): Promise<NotionSaveReply> {
+    if (
+      this.#lifetime.signal.aborted ||
+      videoIdFrom(new URL(location.href)) !== this.#id
+    )
+      return { saved: false };
+    if (!connectionId)
+      return { error: "Add your Notion database in extension settings." };
+    return chrome.runtime.sendMessage({
+      type: notionMessage.save,
+      connectionId,
+      mode,
+      videoId: this.#id,
+      word,
+      context: cue.text,
+      startMs: cue.startMs,
+    });
   }
 
   async #initialize() {
@@ -151,9 +212,12 @@ class WatchSession {
 
   mount(player: HTMLElement) {
     if (player !== this.#player) {
+      this.#resetCaptionInteraction();
       this.#player.removeAttribute(nativeCaptionAttribute);
       this.#player = player;
+      this.#watchAds();
     }
+    this.#syncAd();
     this.#playerToggle.mount(player);
     this.#placeOverlay();
     const video =
@@ -161,12 +225,10 @@ class WatchSession {
       player.querySelector("video");
     if (video instanceof HTMLVideoElement && video !== this.#video)
       this.#bindVideo(video);
-    else if (!video && this.#video) this.#unbindVideo();
-    if (this.#isAd() && this.#practice.phase !== "off") {
-      this.#endPractice(false);
-    }
+    else if (!video && this.#video)
+      this.#unbindVideo(this.#practiceInterrupted !== undefined);
     this.#mountNative();
-    this.#paint();
+    this.#onClock();
   }
 
   #placeOverlay() {
@@ -184,8 +246,9 @@ class WatchSession {
     this.#overlay.mount(target, anchor);
   }
 
-  #unbindVideo() {
-    this.#endPractice(false);
+  #unbindVideo(preservePractice = false) {
+    this.#resetCaptionInteraction();
+    if (!preservePractice) this.#endPractice(false);
     this.#observed.interrupt();
     this.#nativeCaptions.mount(null);
     this.#videoEvents.abort();
@@ -196,7 +259,7 @@ class WatchSession {
   }
 
   #bindVideo(video: HTMLVideoElement) {
-    this.#unbindVideo();
+    this.#unbindVideo(this.#practiceInterrupted !== undefined);
     this.#video = video;
     this.#videoEvents = new AbortController();
     const { signal } = this.#videoEvents;
@@ -204,7 +267,7 @@ class WatchSession {
       {
         time: () => video.currentTime * 1000,
         paused: () => video.paused,
-        seeking: () => video.seeking || this.#isAd(),
+        seeking: () => video.seeking || this.interruptedByAd,
         rate: () => video.playbackRate,
         seek: (ms) => {
           video.currentTime = ms / 1000;
@@ -231,17 +294,24 @@ class WatchSession {
     video.addEventListener(
       "seeking",
       () => {
+        this.#resetCaptionInteraction();
         this.#observed.interrupt();
-        if (this.#practice.phase !== "off" && !this.#playback?.ownSeek)
+        this.#syncAd();
+        if (this.#practiceInterrupted) this.#cancelAdRecovery();
+        if (
+          !this.interruptedByAd &&
+          this.#practice.phase !== "off" &&
+          !this.#playback?.ownSeek
+        )
           this.#endPractice(false);
-        this.#paint();
+        this.#onClock();
       },
       { signal },
     );
     video.addEventListener(
       "seeked",
       () => {
-        this.#playback?.seeked();
+        if (!this.interruptedByAd) this.#playback?.seeked();
         this.#onClock();
       },
       { signal },
@@ -249,7 +319,12 @@ class WatchSession {
     video.addEventListener(
       "play",
       () => {
-        if ("index" in this.#practice && this.#practice.phase !== "playing")
+        if (!video.paused && this.#heldCaption) this.#resetCaptionInteraction();
+        if (
+          !this.interruptedByAd &&
+          "index" in this.#practice &&
+          this.#practice.phase !== "playing"
+        )
           video.pause();
         this.#onClock();
       },
@@ -259,6 +334,7 @@ class WatchSession {
       video.addEventListener(
         event,
         () => {
+          if (this.interruptedByAd) return this.#onClock();
           if (event === "playing" || event === "ended") this.#sampleNative();
           if (
             event === "pause" &&
@@ -267,7 +343,11 @@ class WatchSession {
             this.#practice.phase === "playing"
           )
             this.#recordTypingPause("manual-or-player", video);
-          if (event === "ended" && this.#practice.phase === "playing") {
+          if (
+            event === "ended" &&
+            video.ended &&
+            this.#practice.phase === "playing"
+          ) {
             this.#recordTypingPause("media-ended", video);
             this.#playback?.cancel();
             this.#dispatch({
@@ -281,6 +361,10 @@ class WatchSession {
         { signal },
       );
     }
+    for (const event of ["emptied", "loadstart"]) {
+      video.addEventListener(event, () => this.#cancelAdRecovery(), { signal });
+    }
+    video.addEventListener("loadedmetadata", () => this.#onClock(), { signal });
     video.addEventListener("timeupdate", () => this.#onClock(), { signal });
     document.addEventListener(
       "visibilitychange",
@@ -304,9 +388,13 @@ class WatchSession {
   }
 
   #onClock() {
-    if (this.#isAd()) {
-      this.#observed.interrupt();
-      if (this.#practice.phase !== "off") this.#endPractice(false);
+    this.#syncAd();
+    if (this.interruptedByAd) {
+      if (this.#adShowing) this.#rememberAdMedia();
+      else this.#queueAdRecovery();
+      this.#paint();
+      this.#cancelFrame();
+      return;
     }
     this.#playback?.sample();
     this.#paint();
@@ -339,18 +427,194 @@ class WatchSession {
     );
   }
 
+  #watchAds() {
+    this.#adObserver.disconnect();
+    this.#adObserver.observe(this.#player, {
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+  }
+
+  #syncAd() {
+    const showing = this.#isAd();
+    if (showing === this.#adShowing) return;
+    this.#adShowing = showing;
+    if (!showing) return;
+    this.#observed.interrupt();
+    this.clearHeldKeys();
+    this.#cancelAdRecovery();
+    if (this.#practice.phase === "off") return;
+    this.#practiceInterrupted ??= {
+      contentSource: this.#practiceContentSource || this.#video?.currentSrc,
+    };
+    this.#playback?.cancel();
+    clearTimeout(this.#passTimer);
+  }
+
+  #rememberAdMedia() {
+    const interruption = this.#practiceInterrupted;
+    const video = this.#video;
+    if (
+      interruption &&
+      interruption.contentSource &&
+      !interruption.adSource &&
+      video &&
+      video.currentSrc &&
+      video.readyState >= HTMLMediaElement.HAVE_METADATA &&
+      video.currentSrc !== interruption.contentSource
+    ) {
+      interruption.adSource = video.currentSrc;
+    }
+  }
+
+  #canRecoverAfterAd(video: HTMLVideoElement) {
+    const interruption = this.#practiceInterrupted;
+    return (
+      interruption !== undefined &&
+      !this.#isAd() &&
+      this.#video === video &&
+      video.isConnected &&
+      this.#player.contains(video) &&
+      interruption.adSource !== video.currentSrc &&
+      video.readyState >= HTMLMediaElement.HAVE_METADATA &&
+      !video.seeking &&
+      !video.ended
+    );
+  }
+
+  #queueAdRecovery() {
+    const video = this.#video;
+    if (
+      !video ||
+      this.#adRecoveryTimer !== undefined ||
+      !this.#canRecoverAfterAd(video)
+    )
+      return;
+    // YouTube can clear its ad class before resetting the source or issuing
+    // the restoration seek. Give those events a short window to restart this timer.
+    this.#adRecoveryTimer = window.setTimeout(() => {
+      this.#adRecoveryTimer = undefined;
+      if (!this.#canRecoverAfterAd(video)) return this.#queueAdRecovery();
+      if (videoIdFrom(new URL(location.href)) !== this.#id) return;
+      this.#practiceInterrupted = undefined;
+      this.#practiceContentSource = video.currentSrc;
+      const state = this.#practice;
+      if (state.phase === "off") {
+        this.#restoreRate();
+      } else {
+        if ("index" in state) this.#setRate();
+        if (state.phase === "playing") {
+          this.#typingPause = null;
+          this.#playPracticeCue(state.index, state.revision);
+        } else {
+          video.pause();
+          if (state.phase === "passed") this.#scheduleAdvance(state);
+        }
+        this.#renderPractice();
+      }
+      this.#onClock();
+    }, 150);
+  }
+
+  #cancelAdRecovery() {
+    clearTimeout(this.#adRecoveryTimer);
+    this.#adRecoveryTimer = undefined;
+  }
+
+  #viewingCueIndex(captionTime: number) {
+    return this.#video &&
+      !this.interruptedByAd &&
+      this.#practice.phase === "off" &&
+      this.#captionSource !== "observed"
+      ? activeCue(this.#cues, captionTime)
+      : -1;
+  }
+
+  #captionTarget(cue: Cue) {
+    const video = this.#video;
+    if (
+      !video ||
+      !this.#player.contains(video) ||
+      !video.isConnected ||
+      video.seeking ||
+      video.ended ||
+      !this.#settings.enabled ||
+      !this.#ready ||
+      this.#lifetime.signal.aborted ||
+      videoIdFrom(new URL(location.href)) !== this.#id
+    )
+      return -1;
+    const index = this.#viewingCueIndex(
+      video.currentTime * 1000 - this.#settings.offsetMs,
+    );
+    return this.#cues[index] === cue ? index : -1;
+  }
+
+  #holdCaption(cue: Cue) {
+    const video = this.#video;
+    if (!video || this.#captionTarget(cue) < 0) return false;
+    if (this.#heldCaption?.cue === cue && video.paused) return true;
+    const pausedByExtension = !video.paused;
+    if (pausedByExtension) video.pause();
+    this.#heldCaption = {
+      video,
+      cue,
+      time: video.currentTime,
+      pausedByExtension,
+    };
+    return true;
+  }
+
+  #releaseCaption(cue: Cue) {
+    const held = this.#heldCaption;
+    this.#heldCaption = undefined;
+    if (
+      held?.pausedByExtension &&
+      held.cue === cue &&
+      held.video === this.#video &&
+      held.video.paused &&
+      held.video.currentTime === held.time &&
+      this.#captionTarget(cue) >= 0
+    )
+      void held.video.play().catch(() => {});
+    this.#paint();
+  }
+
+  #resetCaptionInteraction() {
+    this.#heldCaption = undefined;
+    this.#overlay.captionControls.reset();
+  }
+
+  #captionAction(cue: Cue, action: CaptionAction) {
+    const video = this.#video;
+    const index = this.#captionTarget(cue);
+    if (!video || index < 0) return;
+    if (action === "replay") {
+      this.#resetCaptionInteraction();
+      video.currentTime =
+        Math.max(0, cue.startMs + this.#settings.offsetMs) / 1000;
+      void video.play().catch(() => {});
+    } else this.#startPractice(index, action);
+  }
+
   #paint() {
     if (!this.#settings.enabled || this.#starting) return;
-    const ad = this.#isAd();
+    const ad = this.interruptedByAd;
+    this.#overlay.suspendForAd(ad);
     const practicing = this.#practice.phase !== "off";
+    // Timing upgrades can change the segmentation. Keep the displayed cue while its controls are in use.
+    if (!practicing && !this.#heldCaption && this.#betterTimings) {
+      this.#sourceCues = this.#betterTimings.sourceCues;
+      this.#cues = this.#betterTimings.cues;
+      this.#betterTimings = undefined;
+      this.#paired.clear();
+    }
     const showOverlayCaptions = this.#captionSource !== "observed";
     const time = (this.#video?.currentTime ?? 0) * 1000;
     const captionTime = time - this.#settings.offsetMs;
-    const index =
-      !ad && !practicing && this.#video && showOverlayCaptions
-        ? activeCue(this.#cues, captionTime)
-        : -1;
-    const cue = this.#cues[index];
+    const cue = this.#cues[this.#viewingCueIndex(captionTime)];
+    if (this.#heldCaption && this.#heldCaption.cue !== cue)
+      this.#resetCaptionInteraction();
     const first = this.#cues[0];
     const last = this.#cues.at(-1);
     const coversTime =
@@ -429,7 +693,7 @@ class WatchSession {
       !this.#captureNative ||
       !video ||
       video.seeking ||
-      this.#isAd() ||
+      this.interruptedByAd ||
       document.hidden ||
       this.#practice.phase !== "off" ||
       videoIdFrom(new URL(location.href)) !== this.#id
@@ -451,6 +715,7 @@ class WatchSession {
 
   #refreshObserved() {
     if (this.#captionSource === "transcript") {
+      if (this.#heldCaption) return;
       const refined = refineTranscript(this.#cues, this.#observed.cues);
       if (refined.length === this.#cues.length) return;
       this.#cues = refined;
@@ -476,6 +741,7 @@ class WatchSession {
   }
 
   #clearTracks() {
+    this.#resetCaptionInteraction();
     this.#sourceRequest.abort();
     this.#secondaryRequest.abort();
     this.#sourceRequest = new AbortController();
@@ -643,16 +909,11 @@ class WatchSession {
         if (signal.aborted) return;
         const aligned = alignWordTimings(cues, timing);
         if (aligned.every((cue, index) => cue === cues[index])) return;
-        const segmented = segmentEnglishCues(aligned);
-        if (this.#practice.phase === "off") {
-          this.#sourceCues = aligned;
-          this.#cues = segmented;
-          this.#paired.clear();
-          this.#renderPractice();
-          this.#paint();
-        } else {
-          this.#betterTimings = { sourceCues: aligned, cues: segmented };
-        }
+        this.#betterTimings = {
+          sourceCues: aligned,
+          cues: segmentEnglishCues(aligned),
+        };
+        this.#paint();
       } catch {
         // A missing timing track leaves the selected captions intact.
       }
@@ -733,8 +994,10 @@ class WatchSession {
     const previous = this.#settings;
     const offsetChanged =
       safe.offsetMs !== undefined && safe.offsetMs !== previous.offsetMs;
-    if (offsetChanged && this.#practice.phase !== "off")
-      this.#endPractice(true);
+    if (offsetChanged) {
+      this.#resetCaptionInteraction();
+      if (this.#practice.phase !== "off") this.#endPractice(true);
+    }
     this.#settings = { ...previous, ...safe };
     if (safe.typingSounds === false) this.#typingSound.close();
     this.#overlay.settings(this.#settings);
@@ -825,7 +1088,7 @@ class WatchSession {
   }
 
   #setRate() {
-    if (!this.#video) return;
+    if (!this.#video || this.interruptedByAd) return;
     this.#originalRate ??= this.#video.playbackRate;
     this.#appliedRate = this.#settings.speed;
     this.#video.playbackRate = this.#appliedRate;
@@ -834,6 +1097,7 @@ class WatchSession {
   #restoreRate() {
     if (
       this.#video &&
+      !this.interruptedByAd &&
       this.#originalRate !== undefined &&
       this.#video.playbackRate === this.#appliedRate
     ) {
@@ -889,7 +1153,7 @@ class WatchSession {
     const video = this.#video;
     if (
       !video ||
-      this.#isAd() ||
+      this.interruptedByAd ||
       videoIdFrom(new URL(location.href)) !== this.#id ||
       !("index" in state) ||
       state.mode !== "typing" ||
@@ -917,6 +1181,7 @@ class WatchSession {
   }
 
   #edit(text: string) {
+    if (this.interruptedByAd) return;
     const state = this.#practice;
     if ("index" in state && state.mode === "typing") {
       if (
@@ -955,19 +1220,12 @@ class WatchSession {
       if (state.mode === "dictation")
         this.#record(state.index, event.type === "replay" ? ["replays"] : []);
       this.#setRate();
-      void this.#playback?.begin(
-        this.#cues[state.index],
-        this.#cues[state.index - 1]?.endMs ?? 0,
-        this.#settings.offsetMs,
-        state.revision,
-      );
+      this.#playPracticeCue(state.index, state.revision);
     } else if (state.phase === "passed") {
       if (state.mode === "dictation")
         this.#record(state.index, ["attempts", "passes"]);
       else if (this.#settings.typingSounds) this.#typingSound.play("pass");
-      this.#passTimer = window.setTimeout(() => {
-        if (this.#practice === state) this.#dispatch({ type: "next" });
-      }, 600);
+      this.#scheduleAdvance(state);
     } else if (state.phase === "feedback") {
       if (!state.score.limited) this.#record(state.index, ["attempts"]);
     } else if (state.phase === "revealed") {
@@ -984,26 +1242,48 @@ class WatchSession {
     this.#renderPractice();
   }
 
+  #playPracticeCue(index: number, revision: number) {
+    void this.#playback?.begin(
+      this.#cues[index],
+      this.#cues[index - 1]?.endMs ?? 0,
+      this.#settings.offsetMs,
+      revision,
+    );
+  }
+
+  #scheduleAdvance(state: Practice) {
+    this.#passTimer = window.setTimeout(() => {
+      if (this.#practice === state && !this.interruptedByAd)
+        this.#dispatch({ type: "next" });
+    }, 600);
+  }
+
   #endPractice(pause: boolean) {
     if (this.#practice.phase === "off") return;
     this.#typingSound.close();
     this.#playback?.cancel();
-    if (pause) this.#video?.pause();
+    this.#syncAd();
+    if (!this.interruptedByAd) {
+      if (pause) this.#video?.pause();
+      this.#restoreRate();
+    }
     clearTimeout(this.#passTimer);
-    this.#restoreRate();
     this.#practice = practice(
       this.#practice,
       { type: "stop" },
       this.#cues.length,
     );
     this.#typingPause = null;
-    if (this.#betterTimings) {
-      this.#cues = this.#betterTimings.cues;
-      this.#sourceCues = this.#betterTimings.sourceCues;
-      this.#betterTimings = undefined;
-      this.#paired.clear();
-    }
     this.#renderPractice();
+  }
+
+  #startPractice(index: number, mode: PracticeMode) {
+    this.#resetCaptionInteraction();
+    this.#practiceContentSource = this.#video?.currentSrc;
+    if (mode === "typing" && this.#settings.typingSounds)
+      this.#typingSound.warm();
+    if (this.#captionSource !== "observed") this.#available("");
+    this.#dispatch({ type: "start", index, mode });
   }
 
   action(action: Action) {
@@ -1018,7 +1298,7 @@ class WatchSession {
       return;
     }
     if (action === "exit") return this.#endPractice(true);
-    if (!this.#ready || !this.#video || this.#isAd()) return;
+    if (!this.#ready || !this.#video || this.interruptedByAd) return;
 
     if (
       action === "start" ||
@@ -1040,14 +1320,10 @@ class WatchSession {
             : nextCue(this.#cues, mediaTime);
       if (index < 0)
         return this.#available("No upcoming line. Seek back to start.");
-      if (action === "start-typing" && this.#settings.typingSounds)
-        this.#typingSound.warm();
-      if (this.#captionSource !== "observed") this.#available("");
-      this.#dispatch({
-        type: "start",
+      this.#startPractice(
         index,
-        mode: action === "start-typing" ? "typing" : "dictation",
-      });
+        action === "start-typing" ? "typing" : "dictation",
+      );
       return;
     }
     const state = this.#practice;
@@ -1114,15 +1390,46 @@ class WatchSession {
   }
 
   clearHeldKeys() {
+    this.#captionKeys.clear();
     this.#answerSpaceHeld = false;
     this.#replayArrowHeld = false;
   }
 
   key(event: KeyboardEvent) {
+    if (this.interruptedByAd) return;
     const target = event.composedPath()[0];
-    const answerFocused = this.#overlay.isAnswerInput(target);
     const down = event.type === "keydown";
     const released = event.type === "keyup";
+    const key = event.code || event.key;
+    const captions = this.#overlay.captionControls;
+    if (down && !event.repeat) {
+      this.#captionKeys.delete(key);
+      if (
+        !event.isComposing &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        if (event.key === "Escape" && captions.dismissDictionary())
+          this.#captionKeys.add(key);
+        else if (
+          (captions.contains(target) &&
+            (isSpaceKey(event) ||
+              event.key === "Enter" ||
+              event.key === "Tab")) ||
+          captions.isCardScrollKey(target, event.key)
+        )
+          this.#captionKeys.add(key);
+      }
+    }
+    if (this.#captionKeys.has(key)) {
+      if (event.key === "Escape") event.preventDefault();
+      // Preserve native button, focus, and scroll behavior without YouTube's capture listeners.
+      event.stopImmediatePropagation();
+      if (released) this.#captionKeys.delete(key);
+      return;
+    }
+    const answerFocused = this.#overlay.isAnswerInput(target);
     if (isSpaceKey(event)) {
       if (down && !event.repeat) this.#answerSpaceHeld = answerFocused;
       // YouTube can listen in capture and on keyup. Keep native input, not propagation.
@@ -1154,9 +1461,11 @@ class WatchSession {
 
   destroy() {
     this.#lifetime.abort();
+    this.#adObserver.disconnect();
     this.#sourceRequest.abort();
     this.#secondaryRequest.abort();
     this.#unbindVideo();
+    this.#cancelAdRecovery();
     this.#player.removeAttribute(nativeCaptionAttribute);
     this.#playerToggle.destroy();
     this.#overlay.destroy();
@@ -1179,7 +1488,10 @@ function sync() {
   const player = id
     ? document.querySelector<HTMLElement>("#movie_player")
     : null;
-  if (session && (!player || session.videoId !== id)) {
+  if (
+    session &&
+    (session.videoId !== id || (!player && !session.interruptedByAd))
+  ) {
     session.destroy();
     session = undefined;
   }
@@ -1207,10 +1519,21 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 chrome.runtime.onMessage.addListener(
   (message: unknown, sender, sendResponse) => {
+    if (sender.id !== chrome.runtime.id || !isRecord(message)) return false;
     if (
-      sender.id !== chrome.runtime.id ||
+      message.type === notionMessage.checkVideo &&
+      sender.url === chrome.runtime.getURL("background.js")
+    ) {
+      const currentId = videoIdFrom(new URL(location.href));
+      sendResponse(
+        currentId !== null &&
+          session?.videoId === currentId &&
+          message.videoId === currentId,
+      );
+      return false;
+    }
+    if (
       sender.url !== chrome.runtime.getURL("popup.html") ||
-      !isRecord(message) ||
       message.namespace !== toolbarNamespace
     )
       return false;

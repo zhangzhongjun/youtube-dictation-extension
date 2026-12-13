@@ -1,10 +1,32 @@
 import {
+  dictionaryLookup,
+  dictionaryMessage,
+  dictionaryWord,
+  readDictionary,
+} from "./core/dictionary.ts";
+import {
   defaults,
   progressActions,
   validatedSettings,
 } from "./core/preferences.ts";
 import type { Progress, ProgressAction } from "./core/preferences.ts";
-import { isRecord, isVideoId, youtubeOrigin } from "./youtube/protocol.ts";
+import { handleNotionMessage } from "./notion-background.ts";
+import {
+  isRecord,
+  isVideoId,
+  videoIdFrom,
+  youtubeOrigin,
+} from "./youtube/protocol.ts";
+
+let dictionary: ReturnType<typeof readDictionary> | undefined;
+function loadDictionary() {
+  return (dictionary ??= fetch(chrome.runtime.getURL("ecdict.json.gz"))
+    .then(readDictionary)
+    .catch((error: unknown) => {
+      dictionary = undefined;
+      throw error;
+    }));
+}
 
 let updates = Promise.resolve();
 function write<T>(update: () => Promise<T>) {
@@ -19,10 +41,24 @@ function write<T>(update: () => Promise<T>) {
 chrome.runtime.onMessage.addListener(
   (message: unknown, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id || !isRecord(message)) return false;
+    const notion = handleNotionMessage(message, sender, sendResponse);
+    if (notion !== undefined) return notion;
     const fromPopup = sender.url === chrome.runtime.getURL("popup.html");
     const fromWatch =
       sender.url?.startsWith(youtubeOrigin + "/") && sender.frameId === 0;
     if (!fromPopup && !fromWatch) return false;
+
+    if (message.type === dictionaryMessage) {
+      if (!fromWatch || !sender.url || !videoIdFrom(new URL(sender.url)))
+        return false;
+      const word =
+        typeof message.word === "string" && dictionaryWord(message.word);
+      if (!word) return false;
+      void loadDictionary()
+        .then((entries) => dictionaryLookup(entries, word))
+        .then(sendResponse, () => sendResponse({ kind: "error" }));
+      return true;
+    }
 
     if (fromWatch && message.type === "load" && isVideoId(message.videoId)) {
       const progressKey = "progress:" + message.videoId;
