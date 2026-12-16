@@ -397,7 +397,7 @@ test(
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       await page.goto(host + "/watch?v=" + first);
-      const video = page.locator("video");
+      const video = page.locator("video.html5-main-video");
       const overlay = page.locator("youtube-dictation");
       const caption = overlay.locator(".primary");
       const card = overlay.getByRole("dialog");
@@ -447,6 +447,28 @@ test(
       const bounds = await card.boundingBox();
       const line = await caption.boundingBox();
       assert(bounds && line && bounds.y + bounds.height <= line.y);
+
+      await video.evaluate((media: HTMLVideoElement) => {
+        const preview = document.createElement("video");
+        preview.id = "fixture-preview";
+        preview.src = media.currentSrc;
+        preview.style.cssText =
+          "position:absolute;inset:0 auto auto 0;width:160px;height:90px";
+        media.hidden = true;
+        media.after(preview);
+        document.dispatchEvent(new Event("yt-page-data-updated"));
+      });
+      assert(
+        await card.isVisible(),
+        "A visible preview must not close the main video's word card",
+      );
+      await hello.click();
+      await card.getByText(/喂/).first().waitFor();
+      await video.evaluate((media: HTMLVideoElement) => {
+        document.querySelector("#fixture-preview")?.remove();
+        media.hidden = false;
+      });
+
       await page.locator("h1").click();
       await card.waitFor({ state: "hidden" });
       await page.waitForTimeout(300);
@@ -2051,6 +2073,16 @@ test(
         "Line 1 of 3",
       );
       assert.equal(await input.inputValue(), "Hel");
+
+      await overlay
+        .locator(".typing-display")
+        .getByRole("button", { name: "Hello", exact: true })
+        .click();
+      const card = overlay.getByRole("dialog");
+      await card.getByText(/喂/).first().waitFor();
+      await card.getByRole("button", { name: "Close dictionary" }).click();
+      await card.waitFor({ state: "hidden" });
+
       await page.keyboard.type("lo");
       assert.equal(await input.inputValue(), "Hello");
     });

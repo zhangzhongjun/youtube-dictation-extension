@@ -4,6 +4,12 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-16
+
+### Fixed
+
+- Keep captions and offline word lookup attached to the main video when a visible preview appears in the player.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed
@@ -39,7 +45,8 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 - Typing Practice with visible captions and character-level feedback.
 - Local settings and dictation progress.
 
-[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/zhangzhongjun/youtube-dictation-extension/releases/tag/v0.1.1

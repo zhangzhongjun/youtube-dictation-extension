@@ -358,7 +358,7 @@ Typing Practice keeps each word button associated with its original caption rang
 
 During a mid-roll ad, the watch session hides the overlay and cancels the cue boundary and any delayed advance without changing the practice reducer state. YouTube can reuse or replace the media element, and the ad class can clear before the content source returns. The watch session waits for connected media with metadata and a settled seek. If it observed a separate ad source, it waits for that source to change before restoring practice. It then re-arms the same cue, or restores the paused exercise and any pending advance. Ordinary seeks after recovery, watch-page navigation, and explicit exit still end the active session.
 
-When multiple video elements coexist, the layout adapter prefers displayed media and uses YouTube's main-video class to break ties. In fullscreen, this lets practice rebind to the restored content while a hidden ad element remains earlier in the player DOM. If every video is hidden, selection falls back to the main-video class and DOM order.
+When YouTube marks main video elements, the layout adapter chooses among those elements so a visible preview cannot change the caption clock or close an open word card. Without a main-video marker, it considers all video elements. Within either group, it prefers displayed media and falls back to DOM order. In fullscreen, this lets practice rebind to the restored content while a hidden ad element remains earlier in the player DOM.
 
 When timed text is unavailable, a YouTube adapter watches changes inside the native caption container. It reads text from the current caption window and samples the media clock. Rolling growth updates the open caption. A replacement or disappearance closes it. A caption already present when observation begins is ignored, and seeks, ads, and practice discard the open caption. On-screen changes measure display times. They can supply cue boundaries, and word highlights within an observed cue remain estimates. Observation stays local to the watch session. It never turns CC on, and a practice session from observed CC alone applies only to the captured lines.
 
@@ -628,9 +628,10 @@ Use Playwright with controlled fixtures where possible and a small opt-in live Y
 - Practice binds Control+Shift on macOS and Alt elsewhere. Displayed and accessible shortcut hints match the active modifier, custom letters persist, and Option is not intercepted for line actions on macOS.
 - The default ArrowUp binding replays with an empty or populated answer and preserves the draft. A fixture registers an early player capture handler and verifies that input Space and the replay arrow do not reach it, while both keys outside the answer field still do and focused buttons retain native activation.
 - Fullscreen preserves the overlay.
-- Fullscreen Typing Practice restores the current cue and editable draft when the content video becomes visible and a hidden ad video remains in the player.
+- Fullscreen Typing Practice restores the current cue, editable draft, and word lookup when the content video becomes visible and a hidden ad video remains in the player.
 - Idle viewing shows background-free subtitles with no open controls. Caption hover holds playback, allows pointer transfer, and opens replay and exact-cue practice actions. Keyboard activation uses the same actions.
 - The dictionary opens with real bundled senses when highlights are disabled, remains available for reading, and handles keyboard focus, dismissal, seeking, navigation, and stale responses.
+- A visible preview leaves the main video caption and its word card available while the main video element is temporarily hidden.
 - Typing Practice opens the same dictionary from both typed and pending words, looks up original caption text even at a mismatch, and preserves the draft and editing focus on pointer dismissal.
 - Estimated words have a dotted underline without a badge. The Chrome popup retains caption status, retry, and resume.
 - The practice panel follows normal and theater player wrappers and moves inside the player in fullscreen. Moving the panel preserves the current draft.

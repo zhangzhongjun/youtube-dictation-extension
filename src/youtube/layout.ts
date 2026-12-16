@@ -10,20 +10,22 @@ export function studyAnchor(player: HTMLElement): HTMLElement | null {
 }
 
 export function playerVideo(player: HTMLElement): HTMLVideoElement | null {
-  const videos = [...player.querySelectorAll("video")];
-  if (videos.length <= 1) return videos[0] ?? null;
-
-  // An ad video can remain before the restored content video in fullscreen.
-  // Prefer the displayed media when both elements are still in the player.
-  const visible = videos.filter(
-    (video) =>
-      video.getClientRects().length > 0 &&
-      getComputedStyle(video).visibility === "visible",
+  const mainVideos = player.querySelectorAll<HTMLVideoElement>(
+    "video.html5-main-video",
   );
-  const mainVideo = (video: HTMLVideoElement) =>
-    video.classList.contains("html5-main-video");
+  const videos = mainVideos.length
+    ? mainVideos
+    : player.querySelectorAll("video");
+  if (videos.length <= 1) return videos.item(0);
+
+  // A visible preview must not take the clock from the main video. Within
+  // the same group, a hidden ad can remain before the restored content.
   return (
-    visible.find(mainVideo) ?? visible[0] ?? videos.find(mainVideo) ?? videos[0]
+    [...videos].find(
+      (video) =>
+        video.getClientRects().length > 0 &&
+        getComputedStyle(video).visibility === "visible",
+    ) ?? videos.item(0)
   );
 }
 
