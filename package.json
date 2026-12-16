@@ -1,6 +1,6 @@
 {
   "name": "youtube-dictation-extension",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "A local-first Chrome extension for subtitle karaoke and English dictation on YouTube.",
   "repository": "github:zhangzhongjun/youtube-dictation-extension",

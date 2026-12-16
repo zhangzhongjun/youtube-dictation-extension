@@ -76,8 +76,10 @@ class WatchSession {
     this.#sampleNative(),
   );
   readonly #adObserver = new MutationObserver(() => {
-    if (this.#isAd() !== this.#adShowing) this.mount(this.#player);
+    if (this.#player.isConnected && this.#isAd() !== this.#adShowing)
+      this.mount(this.#player);
   });
+  readonly #adMedia = new WeakMap<HTMLVideoElement, string>();
   readonly #captionKeys = new Set<string>();
   #player: HTMLElement;
   #adShowing = false;
@@ -220,12 +222,28 @@ class WatchSession {
     this.#syncAd();
     this.#playerToggle.mount(player);
     this.#placeOverlay();
-    const video = playerVideo(player);
+    const video = playerVideo(
+      player,
+      (candidate) =>
+        !this.#adShowing &&
+        this.#adMedia.get(candidate) === candidate.currentSrc,
+    );
+    if (this.#video && this.#video !== video) this.#interruptPractice();
     if (video && video !== this.#video) this.#bindVideo(video);
     else if (!video && this.#video)
       this.#unbindVideo(this.#practiceInterrupted !== undefined);
     this.#mountNative();
     this.#onClock();
+  }
+
+  waitForPlayer() {
+    if (this.#practice.phase === "off" && !this.interruptedByAd) return false;
+    // Fullscreen can briefly lose its player before the ad class appears.
+    this.#syncAd();
+    this.#interruptPractice();
+    if (this.#video) this.#unbindVideo(true);
+    this.#paint();
+    return true;
   }
 
   #placeOverlay() {
@@ -250,6 +268,7 @@ class WatchSession {
     this.#nativeCaptions.mount(null);
     this.#videoEvents.abort();
     this.#cancelFrame();
+    this.#cancelAdRecovery();
     this.#playback?.cancel();
     this.#playback = undefined;
     this.#video = null;
@@ -440,8 +459,12 @@ class WatchSession {
     this.#observed.interrupt();
     this.clearHeldKeys();
     this.#cancelAdRecovery();
-    if (this.#practice.phase === "off") return;
-    this.#practiceInterrupted ??= {
+    this.#interruptPractice();
+  }
+
+  #interruptPractice() {
+    if (this.#practice.phase === "off" || this.#practiceInterrupted) return;
+    this.#practiceInterrupted = {
       contentSource: this.#practiceContentSource || this.#video?.currentSrc,
     };
     this.#playback?.cancel();
@@ -461,6 +484,7 @@ class WatchSession {
       video.currentSrc !== interruption.contentSource
     ) {
       interruption.adSource = video.currentSrc;
+      this.#adMedia.set(video, video.currentSrc);
     }
   }
 
@@ -1487,7 +1511,7 @@ function sync() {
     : null;
   if (
     session &&
-    (session.videoId !== id || (!player && !session.interruptedByAd))
+    (session.videoId !== id || (!player && !session.waitForPlayer()))
   ) {
     session.destroy();
     session = undefined;

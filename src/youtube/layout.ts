@@ -9,7 +9,10 @@ export function studyAnchor(player: HTMLElement): HTMLElement | null {
   return wrapper && watch.contains(wrapper) ? wrapper : null;
 }
 
-export function playerVideo(player: HTMLElement): HTMLVideoElement | null {
+export function playerVideo(
+  player: HTMLElement,
+  isPreviousAd: (video: HTMLVideoElement) => boolean,
+): HTMLVideoElement | null {
   const mainVideos = player.querySelectorAll<HTMLVideoElement>(
     "video.html5-main-video",
   );
@@ -18,14 +21,17 @@ export function playerVideo(player: HTMLElement): HTMLVideoElement | null {
     : player.querySelectorAll("video");
   if (videos.length <= 1) return videos.item(0);
 
-  // A visible preview must not take the clock from the main video. Within
-  // the same group, a hidden ad can remain before the restored content.
+  // Keep previews out of the main-video group. A previous ad can still
+  // have a rendered box, even after the content becomes visible again.
+  const displayed = [...videos].filter(
+    (video) =>
+      video.getClientRects().length > 0 &&
+      getComputedStyle(video).visibility === "visible",
+  );
   return (
-    [...videos].find(
-      (video) =>
-        video.getClientRects().length > 0 &&
-        getComputedStyle(video).visibility === "visible",
-    ) ?? videos.item(0)
+    displayed.find((video) => !isPreviousAd(video)) ??
+    displayed[0] ??
+    videos.item(0)
   );
 }
 

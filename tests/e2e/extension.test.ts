@@ -2029,7 +2029,7 @@ test(
 );
 
 test(
-  "restores fullscreen Typing Practice when a hidden ad video remains in the player",
+  "restores fullscreen Typing Practice after the ad plays to the end",
   { timeout: 20000 },
   async () => {
     await extension(async (context) => {
@@ -2061,6 +2061,15 @@ test(
           const player = content.parentElement!;
           const ad = content.cloneNode() as HTMLVideoElement;
           ad.src = "/midroll.wav";
+          ad.style.position = "absolute";
+          ad.addEventListener(
+            "ended",
+            () => {
+              content.hidden = false;
+              player.classList.remove("ad-showing");
+            },
+            { once: true },
+          );
           player.classList.add("ad-showing");
           content.hidden = true;
           content.before(ad);
@@ -2068,21 +2077,25 @@ test(
         });
       await overlay.locator(".practice").waitFor({ state: "hidden" });
 
-      await page.locator("#movie_player").evaluate((player) => {
-        const [ad, content] = player.querySelectorAll("video");
-        ad.pause();
-        ad.hidden = true;
-        content.hidden = false;
-        player.classList.remove("ad-showing");
-      });
-
-      await input.waitFor();
+      await input.waitFor({ timeout: 10000 });
+      const adVideo = page.locator("#movie_player video").first();
+      assert(await adVideo.evaluate((ad: HTMLVideoElement) => ad.ended));
       assert.equal(await overlay.getAttribute("data-phase"), "input");
       assert.equal(
         await overlay.locator(".practice-heading strong").textContent(),
         "Line 1 of 3",
       );
       assert.equal(await input.inputValue(), "Hel");
+
+      // A later player sync must keep the content clock even though the old
+      // ad still has the main-video class and a rendered box.
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("yt-page-data-updated")),
+      );
+      assert.equal(await input.inputValue(), "Hel");
+      await adVideo.evaluate((ad: HTMLVideoElement) => {
+        ad.hidden = true;
+      });
 
       await overlay
         .locator(".typing-display")
@@ -2095,6 +2108,102 @@ test(
 
       await page.keyboard.type("lo");
       assert.equal(await input.inputValue(), "Hello");
+    });
+  },
+);
+
+test(
+  "restores fullscreen Typing Practice after clicking Skip ad on a rebuilt player",
+  { timeout: 20000 },
+  async () => {
+    await extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const ad = silentWav();
+      await context.route(host + "/midroll.wav", (route) =>
+        mediaResponse(route, ad),
+      );
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(host + "/watch?v=" + first);
+      await move(page, 2.65);
+      const fullscreen = page.getByRole("button", {
+        name: "Enter test fullscreen",
+      });
+      await fullscreen.evaluate((button) => {
+        (button as HTMLButtonElement).onclick = () =>
+          document.querySelector("#player")!.requestFullscreen();
+      });
+      await fullscreen.click();
+      const overlay = page.locator("#player:fullscreen youtube-dictation");
+      await overlay.waitFor();
+      const popup = await openToolbar(context);
+      await popup.getByRole("button", { name: "Typing Practice" }).click();
+      await page.locator('youtube-dictation[data-phase="input"]').waitFor();
+      const input = overlay.getByRole("textbox", { name: "Copy the caption" });
+      await input.fill("We tr");
+
+      await page.locator("#movie_player").evaluate(async (player) => {
+        const parent = player.parentElement!;
+        const content = player.querySelector("video")!;
+        const ad = content.cloneNode() as HTMLVideoElement;
+        ad.src = "/midroll.wav";
+        const skip = document.createElement("button");
+        skip.type = "button";
+        skip.textContent = "Skip ad";
+        skip.style.cssText = "position:absolute;inset:8px 8px auto auto";
+        skip.onclick = () => {
+          if (ad.ended) return;
+          player.classList.remove("ad-interrupting");
+          skip.remove();
+          player.addEventListener(
+            "fixture-content-ready",
+            () => {
+              ad.pause();
+              ad.replaceWith(content);
+              document.dispatchEvent(new Event("yt-page-data-updated"));
+            },
+            { once: true },
+          );
+        };
+
+        player.remove();
+        document.dispatchEvent(new Event("yt-page-data-updated"));
+        player.classList.add("ad-interrupting");
+        content.replaceWith(ad);
+        player.append(skip);
+        parent.append(player);
+        document.dispatchEvent(new Event("yt-page-data-updated"));
+        await ad.play();
+      });
+      await overlay.locator(".practice").waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "Skip ad", exact: true }).click();
+
+      // The marker clears before the delayed media handoff. The extension
+      // should keep the ad playing and the exercise suspended in that gap.
+      const adPlaying = await page
+        .locator("#movie_player video")
+        .evaluate(async (ad: HTMLVideoElement) => {
+          await new Promise<void>((resolve) => setTimeout(resolve, 250));
+          return !ad.paused && !ad.ended;
+        });
+      assert(adPlaying);
+      assert(await overlay.locator(".practice").isHidden());
+      await page.locator("#movie_player").evaluate((player) => {
+        player.dispatchEvent(new Event("fixture-content-ready"));
+      });
+
+      await input.waitFor();
+      assert.equal(await input.inputValue(), "We tr");
+      assert.equal(await overlay.getAttribute("data-phase"), "input");
+      assert.equal(
+        await overlay.locator(".practice-heading strong").textContent(),
+        "Line 2 of 3",
+      );
+      await input.fill("We trie");
+      assert.equal(await input.inputValue(), "We trie");
+      await move(page, 0.65);
+      await overlay.locator(".practice").waitFor({ state: "hidden" });
+      assert.equal(await overlay.getAttribute("data-phase"), "off");
     });
   },
 );
