@@ -532,7 +532,7 @@ The Manifest V3 build requests the `storage` API permission. It uses static MAIN
 
 ## 13. Test-driven development plan
 
-The test suite uses Node's built-in runner for pure modules and fake video clocks, plus Playwright with a temporary Chromium profile for browser integration. The cases below describe the intended coverage. The README lists the commands, including the opt-in test against a public YouTube video.
+The test suite uses Node's built-in runner for pure modules and fake video clocks, plus Playwright with a temporary Chromium profile for browser integration. GitHub Actions runs the fixture suites on pushes to `main` and pull requests. The README lists the local commands, and the contribution guide describes the opt-in public YouTube smoke test.
 
 ### 13.1 Unit tests
 
@@ -585,6 +585,7 @@ The test suite uses Node's built-in runner for pure modules and fake video clock
 - Follows every legal transition in Section 9.
 - Rejects or ignores illegal transitions.
 - Invalidates callbacks from old session generations.
+- Retries blocked playback and ignores old pause or blocked callbacks after exit and restart.
 - Marks revealed and skipped attempts as non-perfect.
 - Completes rather than wrapping at the final cue.
 - Typing matches Unicode graphemes in order and maps progress back to the original caption. A match during playback waits for the current cue boundary, including after a replay.
@@ -625,6 +626,7 @@ Use Playwright with controlled fixtures where possible and a small opt-in live Y
 - Subtitle display, Typing Practice, and Dictation use the same English splits. Dictation pauses at the split cue's end, and legacy resume maps to the corresponding source position.
 - Typing Practice copies the actual pause and the source and split captions, without the typed draft or extra watch URL parameters.
 - Dictation pauses, accepts input, shows feedback, and continues.
+- A correct answer after reveal and replay shows full feedback but requires manual advance. Saved progress counts the attempt, replay, reveal, and skip with only the unrevealed answer counted as a pass.
 - Practice binds Control+Shift on macOS and Alt elsewhere. Displayed and accessible shortcut hints match the active modifier, custom letters persist, and Option is not intercepted for line actions on macOS.
 - The default ArrowUp binding replays with an empty or populated answer and preserves the draft. A fixture registers an early player capture handler and verifies that input Space and the replay arrow do not reach it, while both keys outside the answer field still do and focused buttons retain native activation.
 - Fullscreen preserves the overlay.

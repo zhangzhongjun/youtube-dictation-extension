@@ -197,6 +197,36 @@ test("practice preserves typing on replay, ignores stale completion, and ends wi
   assert.equal(practice(passed, { type: "next" }, 2).phase, "complete");
 });
 
+test("dictation retries blocked playback and ignores callbacks from an exited exercise", () => {
+  const startEvent = { type: "start", index: 0, mode: "dictation" } as const;
+  const started = practice({ phase: "off", revision: 0 }, startEvent, 1);
+  const blocked = practice(
+    started,
+    { type: "blocked", revision: started.revision },
+    1,
+  );
+  assert.equal(blocked.phase, "blocked");
+
+  const replay = practice(blocked, { type: "replay" }, 1);
+  assert.equal(replay.phase, "playing");
+  const exited = practice(replay, { type: "stop" }, 1);
+  assert.equal(exited.phase, "off");
+
+  const restarted = practice(exited, startEvent, 1);
+  for (const type of ["paused", "blocked"] as const) {
+    assert.equal(
+      practice(restarted, { type, revision: replay.revision }, 1),
+      restarted,
+    );
+  }
+  const waiting = practice(
+    restarted,
+    { type: "paused", revision: restarted.revision },
+    1,
+  );
+  assert.equal(waiting.phase, "input");
+});
+
 test("typing matches graphemes in order while keeping original caption offsets", () => {
   const line = "“Cafe\u0301, 42!”";
   assert.deepEqual(matchTyping(line, "CAFÉ"), {

@@ -24,7 +24,11 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run typecheck
-      - run: npm test
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-      - run: cmp LICENSE dist/LICENSE
+      - name: Run unit and fake-player tests
+        run: npm test
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run Chromium extension scenarios
+        run: npm run test:e2e
+      - name: Verify the packaged license
+        run: cmp LICENSE dist/LICENSE

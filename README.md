@@ -59,6 +59,8 @@ npm run test:e2e
 
 `npm run format` applies formatting. See the [contribution guide](CONTRIBUTING.md) for the test workflow and the [technical design](docs/TDD.md) for the architecture.
 
+GitHub Actions runs the format check, type check, unit and fake-player tests, and Chromium end-to-end tests on every push to `main` and on pull requests. Chromium uses local fixtures for karaoke, Dictation, Typing Practice, fullscreen, and YouTube navigation. The public YouTube smoke test is opt-in. [CI runs](https://github.com/zhangzhongjun/youtube-dictation-extension/actions/workflows/ci.yml)
+
 The offline dictionary is already included. To regenerate the subset with Python 3, download both files from the pinned revision and pass them to the generator. [ECDICT CSV](https://raw.githubusercontent.com/skywind3000/ECDICT/39cfb9672c0906b63569e0453c2e6abfb9ab182a/ecdict.csv) · [ECDICT MIT license](https://raw.githubusercontent.com/skywind3000/ECDICT/39cfb9672c0906b63569e0453c2e6abfb9ab182a/LICENSE)
 
 ```sh

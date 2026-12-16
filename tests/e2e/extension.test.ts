@@ -1695,7 +1695,17 @@ test(
         .getByText("Try again.", { exact: true })
         .waitFor();
       await overlay.getByText("Inténtalo de nuevo.", { exact: true }).waitFor();
+
+      await replay.click();
+      await input.waitFor();
+      await input.fill("Try again.");
+      await input.press("Enter");
+      await overlay.getByText("100% matched.", { exact: true }).waitFor();
+      assert.equal(await overlay.getAttribute("data-phase"), "feedback");
+      await overlay.getByText("Line 2 of 3", { exact: true }).waitFor();
+
       await overlay.getByRole("button", { name: "Next", exact: true }).click();
+      await overlay.getByText("Line 3 of 3", { exact: true }).waitFor();
       await input.waitFor();
       await overlay.getByRole("button", { name: "Skip", exact: true }).click();
       await overlay.getByText("Session complete", { exact: true }).waitFor();
@@ -1773,9 +1783,9 @@ test(
         const key = "progress:" + videoId;
         return (await chrome.storage.local.get(key))[key] as Progress;
       }, first);
-      assert.equal(saved?.attempts, 2);
+      assert.equal(saved?.attempts, 3);
       assert.equal(saved?.passes, 1);
-      assert.equal(saved?.replays, 3);
+      assert.equal(saved?.replays, 4);
       assert.equal(saved?.reveals, 1);
       assert.equal(saved?.skips, 1);
       assert.equal(saved?.completed, true);
