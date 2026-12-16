@@ -1,30 +1,32 @@
 # YouTube Dictation
 
-**Turn a captioned YouTube video into a listening exercise.**
-
-YouTube Dictation is a local-first Chrome extension for practicing English one line at a time. Follow along with synchronized captions, type what you hear, or practice with the text in view.
+A local-first Chrome extension for practicing English with captioned YouTube videos.
 
 [![CI](https://github.com/zhangzhongjun/youtube-dictation-extension/actions/workflows/ci.yml/badge.svg)](https://github.com/zhangzhongjun/youtube-dictation-extension/actions/workflows/ci.yml)
 
 [Download for Chrome](https://github.com/zhangzhongjun/youtube-dictation-extension/releases/latest/download/youtube-dictation-chrome.zip) · [Quick start](#quick-start) · [User guide](docs/usage.md) · [Changelog](CHANGELOG.md) · [Privacy](docs/privacy.md) · [Contributing](CONTRIBUTING.md)
 
-![The Dictation panel highlights a word to replace and offers controls to replay, reveal, or skip the line](docs/images/dictation.webp)
+![Typing Practice underlines the matching characters, marks the next character, and shows a Chinese second subtitle line](docs/images/typing-practice.webp)
 
 ## What you can do
 
-- **Watch with karaoke captions.** Follow the active word when timing is available. Add an optional second subtitle line. A dotted underline marks estimated word timing.
-- **Use the current caption.** Hover over the primary line or focus it with the keyboard to replay it or start either practice mode there. Select an English word for offline Simplified Chinese dictionary senses.
-- **Save vocabulary to Notion.** Optionally save words and their original captions from the word card or automatically on selection. [Set up Notion vocabulary](docs/usage.md#notion-vocabulary).
-- **Listen and type in Dictation.** The video pauses at the end of each line. Compare your answer word by word, replay without losing your draft, or reveal the line and move on.
-- **Type along in Typing Practice.** Get character-level feedback, click a word for its Chinese senses, and advance when your typing matches and the line finishes playing.
+- **Typing Practice** keeps the caption in view and checks each character as you type. The next line starts once your answer matches and playback reaches the end of the line.
+- **Dictation** hides the answer, plays one line, and pauses for you to type. Check your answer word by word, replay with your draft intact, or reveal the caption. The Chrome popup can resume saved dictation progress.
+- **Karaoke subtitles** highlight the active word when timing is available. A dotted underline marks estimated timing. Add a second caption track or an available YouTube translation.
+- **Caption actions and offline lookup** let you replay a line or start either practice mode by hovering over or focusing the primary caption. Select an English word while watching or in Typing Practice to look up its Simplified Chinese meanings.
+- **Optional Notion vocabulary** saves selected words and their original captions to your own database, either from the dictionary card or automatically on selection. [Set up Notion vocabulary](docs/usage.md#notion-vocabulary)
+
+![Dictation reports 86 percent matched and suggests replacing “that” with “this”](docs/images/dictation.webp)
 
 ## Quick start
 
 You need desktop **Chrome 120 or later** and a YouTube watch page with accessible captions. The prebuilt ZIP does not require Node.js or a build.
 
-1. Download and extract `youtube-dictation-chrome.zip` from the [latest release](https://github.com/zhangzhongjun/youtube-dictation-extension/releases/latest). Use the extension ZIP under **Assets**, not GitHub's **Source code** archive.
+1. Download `youtube-dictation-chrome.zip` from **Assets** and extract it. [Latest release](https://github.com/zhangzhongjun/youtube-dictation-extension/releases/latest)
 2. Open `chrome://extensions`, enable **Developer mode**, and select **Load unpacked**. Choose the extracted `youtube-dictation` folder that contains `manifest.json`. Keep that folder in place after installation.
-3. Open or refresh a captioned YouTube video. Hover over the extension's primary caption to start **Dictation** or **Typing Practice** at that line. The same modes are also available in **YouTube Dictation** in Chrome's toolbar or Extensions menu. Click **YD** next to YouTube's **CC** button to toggle subtitles.
+3. Open or refresh a captioned YouTube video. Start **Dictation** or **Typing Practice** from the caption or from **YouTube Dictation** in Chrome's toolbar or Extensions menu. Click **YD** next to YouTube's **CC** button to toggle the extension's subtitles.
+
+The practice panel sits below the video in normal and theater modes and moves inside the player in YouTube fullscreen. Press **↑** in either answer field to replay the current line with your draft intact. [User guide](docs/usage.md#practice)
 
 To update, download the new ZIP and replace the files in the folder Chrome already uses. Click **Reload** on the extension card at `chrome://extensions`, then refresh YouTube.
 

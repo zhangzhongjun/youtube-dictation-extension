@@ -45,7 +45,7 @@ import { toolbarNamespace } from "./toolbar.ts";
 import type { ToolbarStatus } from "./toolbar.ts";
 import { TypingSound } from "./typing-sound.ts";
 import { discoverTracks, queryPage } from "./youtube/client.ts";
-import { studyAnchor } from "./youtube/layout.ts";
+import { playerVideo, studyAnchor } from "./youtube/layout.ts";
 import { NativeCaptionObserver } from "./youtube/observed-captions.ts";
 import { PlayerSubtitleToggle } from "./youtube/player-toggle.ts";
 import { isRecord, videoIdFrom, youtubeOrigin } from "./youtube/protocol.ts";
@@ -220,11 +220,8 @@ class WatchSession {
     this.#syncAd();
     this.#playerToggle.mount(player);
     this.#placeOverlay();
-    const video =
-      player.querySelector("video.html5-main-video") ??
-      player.querySelector("video");
-    if (video instanceof HTMLVideoElement && video !== this.#video)
-      this.#bindVideo(video);
+    const video = playerVideo(player);
+    if (video && video !== this.#video) this.#bindVideo(video);
     else if (!video && this.#video)
       this.#unbindVideo(this.#practiceInterrupted !== undefined);
     this.#mountNative();

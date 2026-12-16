@@ -1997,6 +1997,67 @@ test(
 );
 
 test(
+  "restores fullscreen Typing Practice when a hidden ad video remains in the player",
+  { timeout: 20000 },
+  async () => {
+    await extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const ad = silentWav();
+      await context.route(host + "/midroll.wav", (route) =>
+        mediaResponse(route, ad),
+      );
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(host + "/watch?v=" + first);
+      await move(page, 0.65);
+      await page.getByRole("button", { name: "Enter test fullscreen" }).click();
+      await page.waitForFunction(
+        () => !!document.fullscreenElement?.querySelector("youtube-dictation"),
+      );
+      const overlay = page.locator(
+        "#movie_player:fullscreen youtube-dictation",
+      );
+      const popup = await openToolbar(context);
+      await popup.getByRole("button", { name: "Typing Practice" }).click();
+      await page.locator('youtube-dictation[data-phase="input"]').waitFor();
+      const input = overlay.getByRole("textbox", { name: "Copy the caption" });
+      await input.fill("Hel");
+
+      await page
+        .locator("#movie_player video")
+        .evaluate(async (content: HTMLVideoElement) => {
+          const player = content.parentElement!;
+          const ad = content.cloneNode() as HTMLVideoElement;
+          ad.src = "/midroll.wav";
+          player.classList.add("ad-showing");
+          content.hidden = true;
+          content.before(ad);
+          await ad.play();
+        });
+      await overlay.locator(".practice").waitFor({ state: "hidden" });
+
+      await page.locator("#movie_player").evaluate((player) => {
+        const [ad, content] = player.querySelectorAll("video");
+        ad.pause();
+        ad.hidden = true;
+        content.hidden = false;
+        player.classList.remove("ad-showing");
+      });
+
+      await input.waitFor();
+      assert.equal(await overlay.getAttribute("data-phase"), "input");
+      assert.equal(
+        await overlay.locator(".practice-heading strong").textContent(),
+        "Line 1 of 3",
+      );
+      assert.equal(await input.inputValue(), "Hel");
+      await page.keyboard.type("lo");
+      assert.equal(await input.inputValue(), "Hello");
+    });
+  },
+);
+
+test(
   "looks up typed and pending words in Typing Practice without losing the draft",
   { timeout: 20000 },
   async () => {

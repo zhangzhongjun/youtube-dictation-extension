@@ -9,6 +9,24 @@ export function studyAnchor(player: HTMLElement): HTMLElement | null {
   return wrapper && watch.contains(wrapper) ? wrapper : null;
 }
 
+export function playerVideo(player: HTMLElement): HTMLVideoElement | null {
+  const videos = [...player.querySelectorAll("video")];
+  if (videos.length <= 1) return videos[0] ?? null;
+
+  // An ad video can remain before the restored content video in fullscreen.
+  // Prefer the displayed media when both elements are still in the player.
+  const visible = videos.filter(
+    (video) =>
+      video.getClientRects().length > 0 &&
+      getComputedStyle(video).visibility === "visible",
+  );
+  const mainVideo = (video: HTMLVideoElement) =>
+    video.classList.contains("html5-main-video");
+  return (
+    visible.find(mainVideo) ?? visible[0] ?? videos.find(mainVideo) ?? videos[0]
+  );
+}
+
 export function playerControlsInset(player: HTMLElement, bounds: DOMRect) {
   let inset = 0;
   // YouTube's invisible progress-bar hit area can extend above the bottom control row.

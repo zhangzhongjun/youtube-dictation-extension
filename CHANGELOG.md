@@ -4,6 +4,16 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-16
+
+### Changed
+
+- Updated the README with current practice instructions and new Typing Practice and Dictation screenshots.
+
+### Fixed
+
+- Typing Practice restores the current line and draft after a fullscreen mid-roll ad when a hidden ad video remains in the player.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
@@ -29,6 +39,7 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 - Typing Practice with visible captions and character-level feedback.
 - Local settings and dictation progress.
 
-[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/zhangzhongjun/youtube-dictation-extension/releases/tag/v0.1.1
