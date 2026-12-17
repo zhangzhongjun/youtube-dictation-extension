@@ -2410,6 +2410,10 @@ test(
           getComputedStyle(document.querySelector("youtube-dictation")!)
             .colorScheme === "dark",
       );
+      await page.addStyleTag({
+        content:
+          "html { background: #0f0f0f; --yt-spec-text-primary: #f1f1f1; }",
+      });
       const settings = overlay.getByText("Settings", { exact: true });
       assert.equal(await overlay.getByLabel("Second line").isVisible(), false);
       const popup = await openToolbar(context);
@@ -2501,6 +2505,54 @@ test(
       );
       assert.equal(await caption.locator(".typing-next").textContent(), "x");
       assert.equal(await caption.textContent(), "helxo world!");
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await overlay.and(page.locator(`[data-theme="${scheme}"]`)).waitFor();
+        for (const text of [
+          caption.getByRole("button", { name: "world", exact: true }),
+          caption.locator(".typed:visible"),
+          caption.locator(".typing-next.wrong"),
+          overlay.getByText("¡Hola!", { exact: true }),
+        ]) {
+          const contrast = await text.evaluate((element) => {
+            const luminance = (color: string) =>
+              color
+                .match(/\d+/g)!
+                .slice(0, 3)
+                .map((value) => Number(value) / 255)
+                .map((value) =>
+                  value <= 0.04045
+                    ? value / 12.92
+                    : ((value + 0.055) / 1.055) ** 2.4,
+                )
+                .reduce(
+                  (sum, value, index) =>
+                    sum + value * [0.2126, 0.7152, 0.0722][index],
+                  0,
+                );
+            const foreground = luminance(getComputedStyle(element).color);
+            for (let parent: Element | null = element; parent; ) {
+              const background = getComputedStyle(parent).backgroundColor;
+              if (background !== "rgba(0, 0, 0, 0)") {
+                const behind = luminance(background);
+                return (
+                  (Math.max(foreground, behind) + 0.05) /
+                  (Math.min(foreground, behind) + 0.05)
+                );
+              }
+              const root = parent.getRootNode();
+              parent =
+                parent.parentElement ??
+                (root instanceof ShadowRoot ? root.host : null);
+            }
+            throw new Error("Expected an opaque practice or page background");
+          });
+          assert(
+            contrast >= 4.5,
+            `${scheme} practice text "${await text.textContent()}" has ${contrast.toFixed(2)}:1 contrast`,
+          );
+        }
+      }
       await overlay.getByText("Correct the character at the marker.").waitFor();
       await input.press("z");
       assert.equal(await input.inputValue(), "helx");

@@ -88,6 +88,7 @@ export class Overlay {
   readonly #copyLog = node("button", undefined, "Copy segmentation log");
   readonly #copyStatus = node("span", "status");
   readonly #prompt = node("p", "hint");
+  readonly #typingCaptions = node("div", "typing-captions");
   readonly #typingTarget = node("div", "typing-target");
   readonly #typingCaption = node("span", "visually-hidden");
   readonly #typingInput = node("textarea", "typing-input");
@@ -188,13 +189,14 @@ export class Overlay {
     this.#prompt.id = "practice-status";
     this.#typingCaption.id = "typing-caption";
     this.#typingTarget.dir = "auto";
-    this.#typingTarget.hidden = true;
+    this.#typingCaptions.hidden = true;
     this.#typingNext.setAttribute("aria-hidden", "true");
     this.#typingTarget.append(
       this.#typingCaption,
       this.#typingInput,
       this.#typingDisplay,
     );
+    this.#typingCaptions.append(this.#typingTarget);
     this.#typingResize.observe(this.#typingTarget);
 
     this.#input.rows = 2;
@@ -302,7 +304,7 @@ export class Overlay {
     this.#practice.append(
       header,
       this.#prompt,
-      this.#typingTarget,
+      this.#typingCaptions,
       this.#form,
       this.#feedback,
       this.#answer,
@@ -832,7 +834,7 @@ export class Overlay {
 
   #renderTyping(cue: Cue | undefined, match: TypingMatch | undefined) {
     this.#typingError = !!match?.error;
-    this.#typingTarget.hidden = !match;
+    this.#typingCaptions.hidden = !match;
     if (cue !== this.#typingCue) {
       this.#typingCue = cue;
       this.#typingCaption.textContent = cue?.text ?? "";
@@ -896,7 +898,7 @@ export class Overlay {
   }
 
   #positionTypingCursor() {
-    if (this.#typingTarget.hidden) return;
+    if (this.#typingCaptions.hidden) return;
     // The editor stays mounted while the visual marker moves between words.
     const target = this.#typingTarget.getBoundingClientRect();
     const marker = this.#typingNext.getBoundingClientRect();

@@ -56,7 +56,7 @@ In Undertone's English typing path, display characters are split into graphemes.
 
 REA 7 parsed focused excerpts of the YouTube content script for the typing controller, character renderer, and audio engine. Undertone draws the original text once in character spans and updates their pending, matched, error, and caret states. Its feedback engine plays short samples for key and error sounds where available, with synthesized fallbacks. Completion uses an ascending tone sequence. The full minified bundle exceeded REA's alias-analysis budget, so the focused pass covers these functions and the surrounding call sites were checked in the shipped script.
 
-A second REA pass parsed the player mount and stylesheet excerpts. In normal and theater modes, Undertone mounts the bar immediately after the matching YouTube player wrapper and leaves sizing in normal document flow. Its light inline treatment removes the top border and rounds only the bottom corners. Fullscreen uses a separate in-player placement. YouTube Dictation applies the same document-flow principle and lets the page show through the inline typing area, with no perimeter around the caption or panel.
+A second REA pass parsed the player mount and stylesheet excerpts. In normal and theater modes, Undertone mounts the bar immediately after the matching YouTube player wrapper and leaves sizing in normal document flow. Its light inline treatment removes the top border and rounds only the bottom corners. Fullscreen uses a separate in-player placement. YouTube Dictation uses the same document-flow principle for its inline practice panel.
 
 This extension projects the typed characters over the original caption line and uses a visually hidden native input at the caret for editing, paste, and IME. The remaining characters keep the original spelling and punctuation. A mismatched character appears at the caret, with a text status explaining how to correct it. Distinct Web Audio tones play on progress, the first mismatch, and completion. Dictation uses its own textarea and word-level alignment.
 
@@ -151,6 +151,7 @@ In all modes, source line breaks do not force visual line breaks. Each subtitle 
 6. Typing sounds default to on. Settings can turn them off. The extension synthesizes them locally without microphone access or audio downloads.
 7. **Copy segmentation log** copies a JSON snapshot of the current Typing Practice line to the clipboard. The panel confirms success or reports a copy failure. The button is not shown in Dictation or on the completion screen.
 8. Each English word in the visible practice line opens the same offline Chinese dictionary card as a viewing caption. The lookup uses the original caption word even when the rendered word includes a mismatch or different capitalization. The card preserves the draft, follows the selected word within the viewport, and closes on dismissal, replay, or a change of practice line.
+9. Below the player, the original caption and optional second line share a solid background from the extension theme. This keeps both lines and the typing feedback readable when YouTube and the extension use different appearances.
 
 ### 4.4 Required controls
 
@@ -645,6 +646,7 @@ Use Playwright with controlled fixtures where possible and a small opt-in live Y
 - The practice panel follows normal and theater player wrappers and moves inside the player in fullscreen. Moving the panel preserves the current draft.
 - Live confirmation shows only matching opening word counts. A configured second line stays hidden until pass or reveal.
 - Typing Practice shows both caption lines, gives an inline mismatch marker, retains the draft on replay, advances on a full match including after IME composition, and leaves saved dictation progress available.
+- On a dark YouTube page, pending text, matching input, mismatches, and the second caption line meet a 4.5:1 contrast ratio in both extension themes.
 - Source line breaks do not force a second visual row in captions or Typing Practice when the text fits. Both subtitle lines still wrap in a narrow practice panel.
 - Empty timed-caption responses trigger the native Transcript fallback automatically. Word highlighting uses estimates and practice pauses at the exact row end when the native panel provides one, even when the next displayed marker is earlier because it is rounded.
 - With timed text unavailable, native CC supports both practice modes on recorded lines and provides observed splits for a fully matching transcript row.

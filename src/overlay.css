@@ -448,9 +448,21 @@ button.setting-button[aria-pressed="true"]::before {
   background: transparent;
 }
 :host([data-below-player][data-typing]) .typing-target {
-  padding-inline: 0;
-  color: var(--yt-spec-text-primary, var(--text));
+  padding: 0;
   outline: none;
+}
+.typing-captions {
+  display: contents;
+}
+:host([data-below-player]) .typing-captions {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--answer);
+}
+:host([data-below-player]) .typing-captions .answer-translation {
+  padding-inline-start: 0;
 }
 :host([data-below-player][data-typing])
   .typing-target:focus-within
