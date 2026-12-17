@@ -4,6 +4,16 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-17
+
+### Added
+
+- Toggle the second subtitle line by hovering over or focusing the primary caption. Turning it back on restores the last language when available.
+
+### Fixed
+
+- Keep both subtitle lines readable in Typing Practice below the player, even when YouTube and the extension use different themes.
+
 ## [0.2.4] - 2026-12-17
 
 ### Fixed
@@ -58,7 +68,8 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 - Typing Practice with visible captions and character-level feedback.
 - Local settings and dictation progress.
 
-[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.1...v0.2.2
