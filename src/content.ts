@@ -111,6 +111,7 @@ class WatchSession {
   #captureNative = false;
   #captionSource: "transcript" | "observed" | undefined;
   #second: Cue[] = [];
+  #secondaryFailed = false;
   #paired = new Map<Cue, string>();
   #practice: Practice = { phase: "off", revision: 0 };
   #answerSpaceHeld = false;
@@ -765,6 +766,7 @@ class WatchSession {
     this.#resetCaptionInteraction();
     this.#sourceRequest.abort();
     this.#secondaryRequest.abort();
+    this.#secondaryFailed = false;
     this.#sourceRequest = new AbortController();
     this.#endPractice(true);
     this.#captureNative = false;
@@ -950,6 +952,7 @@ class WatchSession {
     this.#secondaryRequest.abort();
     this.#secondaryRequest = new AbortController();
     const { signal } = this.#secondaryRequest;
+    this.#secondaryFailed = false;
     this.#setSecond([]);
     const primary = this.#primary;
     const language = this.#settings.secondaryLanguage;
@@ -974,8 +977,7 @@ class WatchSession {
       this.#setSecond(cues);
       this.#paint();
     } catch {
-      if (!signal.aborted)
-        this.#available("The second subtitle line is unavailable.");
+      if (!signal.aborted) this.#secondaryFailed = true;
     }
   }
 
@@ -1061,10 +1063,15 @@ class WatchSession {
       enabled && this.#ready && !!this.#video && !this.#isAd() && !practicing;
     return {
       videoId: this.#id,
-      status: this.#starting ? "Connecting to the video…" : this.#status,
+      status: this.#starting
+        ? "Connecting to the video…"
+        : this.#secondaryFailed
+          ? "The second subtitle line is unavailable."
+          : this.#status,
       canStart,
       canResume: canStart && this.#resumeIndex() >= 0,
-      canRetry: enabled && this.#retry && !practicing,
+      canRetry:
+        enabled && (this.#secondaryFailed || (this.#retry && !practicing)),
       practicing,
       source: this.#primary?.id ?? "",
       secondary: this.#settings.secondaryLanguage,
@@ -1095,6 +1102,10 @@ class WatchSession {
         options.some(([language]) => language === value) &&
         this.#updateSettings({ secondaryLanguage: value })
       );
+    }
+    if (kind === "retry" && this.#secondaryFailed) {
+      void this.#loadSecondary();
+      return true;
     }
     if (this.#practice.phase !== "off") return false;
     if (kind === "retry" && this.#retry) {

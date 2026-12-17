@@ -69,7 +69,8 @@ function renderVideo() {
   if (video) {
     description = "Captions are ready.";
     if (video.status) description = video.status;
-    if (video.practicing) description = "Practice is open on YouTube.";
+    if (video.practicing && !video.canRetry)
+      description = "Practice is open on YouTube.";
     if (!settings.enabled) description = "Subtitles are off.";
   }
   if (statusText.textContent !== description)

@@ -200,7 +200,8 @@ REA 7 parsed the shipped Undertone 1.8.1 popup entry point. Its handlers connect
 - Fetch JSON3 from the current video's player-provided `/api/timedtext` URL.
 - If a successful HTTP response has no usable cues, reuse a matching URL observed from the native caption player. If needed, briefly select the requested track, observe the native fetch or XHR request, restore the user's track and caption preferences, then retry once. Keep the selection scoped to the current video and serialize temporary selections.
 - If the primary caption track is unavailable, open YouTube’s native Transcript panel through its watch-page controls, read the timestamped lines, and restore any panel or description state the extension changed. Read both desktop transcript layouts. Transcript line timestamps provide cue starts, and the next line or a bounded duration supplies the end. Mark token timing from these cues as estimated.
-- Prefer a platform-authored track for the optional second line. If the selected language is only offered through YouTube's translation list, request the selected primary track with `tlang`. Align lines by time overlap.
+- Prefer a platform-authored track for the optional second line. If the selected language is offered through YouTube's translation list, request the selected primary track with `tlang`. When that response is empty, temporarily select the source track with `translationLanguage: { languageCode: "zh-Hans" }` for a Simplified Chinese selection, and match the player's observed request by source and `tlang`. If the player emits only a source request, the retry can use that URL with `tlang` added. Align lines by time overlap.
+- If the second line fails to load, the popup reports the failure and offers **Retry**. Retrying that line preserves the primary captions, current exercise, and draft.
 - Parse cue start, duration, text segments, and word/segment offsets when present.
 - Avoid duplicate rolling fragments in auto-generated captions.
 - Fail visibly and safely when no usable caption track exists.
@@ -355,6 +356,8 @@ The isolated script registers window keyboard capture at `document_start`, befor
 Caption controls receive native button activation and Tab navigation while the content script keeps their handled key events away from YouTube. The watch session tracks the held caption by video, cue, and media position, including whether it took the pause. Timing upgrades wait until the held interaction and any practice session have ended so they cannot move the selected cue. The overlay tracks the current word-card selection by identity. Late results have to match that selection and the current rendered cue before updating the card. Practice resets the viewing controls before playback starts.
 
 Typing Practice keeps each word button associated with its original caption range as the rendered characters change. The native textarea stays mounted at the visual caret so composition and focus survive these changes. The shared dictionary card opens in Chrome's popover layer to clear the scrolling practice panel.
+
+YouTube's Transcript and on-screen CC can omit language metadata. When a cue has language `und`, viewing and Typing Practice offer offline lookup for words that match the dictionary's key format. The cue retains its recorded language. Notion vocabulary actions require a cue identified as English.
 
 During a mid-roll ad or player replacement on the same watch page, the watch session hides the overlay and cancels the cue boundary and any delayed advance while preserving the practice reducer state. A fullscreen player can detach before exposing its ad class. The watch session keeps the cue and draft through the gap and waits for connected media with metadata and a settled seek. If YouTube clears the ad class before a separate ad source returns to content, the ad source stays suspended. The watch session then re-arms the same cue or restores the paused exercise and any pending advance. Ordinary seeks after recovery, watch-page navigation, and explicit exit still end the active session.
 
@@ -636,6 +639,8 @@ Use Playwright with controlled fixtures where possible and a small opt-in live Y
 - The dictionary opens with real bundled senses when highlights are disabled, remains available for reading, and handles keyboard focus, dismissal, seeking, navigation, and stale responses.
 - A visible preview leaves the main video caption and its word card available while the main video element is temporarily hidden.
 - Typing Practice opens the same dictionary from both typed and pending words, looks up original caption text even at a mismatch, and preserves the draft and editing focus on pointer dismissal.
+- An empty translated response can recover through a player request for the selected translation. Retrying a failed second line during Typing Practice preserves the cue and draft and restores the native caption preferences.
+- A native Transcript without language metadata supports offline dictionary lookup in viewing and Typing Practice while preserving the typed draft.
 - Estimated words have a dotted underline without a badge. The Chrome popup retains caption status, retry, and resume.
 - The practice panel follows normal and theater player wrappers and moves inside the player in fullscreen. Moving the panel preserves the current draft.
 - Live confirmation shows only matching opening word counts. A configured second line stays hidden until pass or reveal.

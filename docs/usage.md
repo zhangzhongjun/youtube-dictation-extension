@@ -45,5 +45,6 @@ In normal and theater modes, the panel sits below the player and scrolls if need
 ## When captions or timing look wrong
 
 - If captions do not load, check that the video offers captions or **Show transcript**, then use **Retry** in the Chrome popup. Refresh YouTube after loading or rebuilding the extension.
+- If only the second subtitle line fails to load, **Retry** reloads that line and keeps the current exercise and draft.
 - When timed text is unavailable, the extension can use YouTube's transcript rows instead. Turning on YouTube's **CC** while watching can improve row boundaries or provide completed lines to practice when the transcript is unavailable. Videos with no accessible captions are not supported.
 - If Typing Practice cuts a line in the wrong place, choose **Copy segmentation log** before moving on. It copies the video link, nearby captions, and expected and actual pause times, but never what you typed. Review the log before sharing, especially if the video is sensitive. The extension does not upload it.

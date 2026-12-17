@@ -1,5 +1,6 @@
 import {
   captionUrl,
+  isLanguage,
   isRecord,
   maxCaptionBytes,
   videoIdFrom,
@@ -72,15 +73,16 @@ export function watchNativeCaptionRequests(
     if (!raw.includes("/api/timedtext")) return;
     const id = activeVideoId();
     if (!id) return;
-    const url = captionUrl(raw, id);
+    const target = new URL(raw, youtubeOrigin).searchParams.get("tlang");
+    if (target !== null && !isLanguage(target)) return;
+    const url = captionUrl(raw, id, target ?? undefined);
     if (!url) return;
-    const original = new URL(raw, youtubeOrigin);
-    if (original.searchParams.has("tlang")) return;
     const key = [
       id,
       url.searchParams.get("lang"),
       url.searchParams.get("kind"),
       url.searchParams.get("name"),
+      target,
     ].join("|");
     seen.delete(key);
     seen.set(key, { url, observedAt: Date.now() });
@@ -129,23 +131,32 @@ export function watchNativeCaptionRequests(
 
   let serial = Promise.resolve();
   function capture(
-    { videoId, track }: { videoId: string; track: PageTrack },
+    {
+      videoId,
+      track,
+      translation,
+    }: { videoId: string; track: PageTrack; translation?: string },
     signal: AbortSignal,
   ) {
     const accept = (url: URL) =>
       url.searchParams.get("v") === videoId && trackMatches(url, track);
-    const recent = [...seen.values()]
-      .reverse()
-      .find(
-        ({ url, observedAt }) =>
-          Date.now() - observedAt < 20000 &&
-          accept(url) &&
-          url.href !== track.url.href,
-      );
-    if (recent) {
+    const recent = (target: string | null) => {
+      const direct = captionUrl(track.url.href, videoId, target ?? undefined);
+      return [...seen.values()]
+        .reverse()
+        .find(
+          ({ url, observedAt }) =>
+            Date.now() - observedAt < 20000 &&
+            accept(url) &&
+            url.searchParams.get("tlang") === target &&
+            url.href !== direct?.href,
+        );
+    };
+    const observed = recent(translation ?? null);
+    if (observed) {
       // A retry with an empty native URL should run a fresh player probe.
-      for (const [key, value] of seen) if (value === recent) seen.delete(key);
-      return Promise.resolve(recent.url);
+      for (const [key, value] of seen) if (value === observed) seen.delete(key);
+      return Promise.resolve(observed.url);
     }
 
     // A successful fallback uses a URL produced by the ordinary player CC path.
@@ -153,6 +164,7 @@ export function watchNativeCaptionRequests(
     const result = serial.then(() => {
       signal.throwIfAborted();
       if (activeVideoId() !== videoId) return null;
+      let baseFallback = translation ? (recent(null)?.url ?? null) : null;
       const current = player();
       if (
         !current?.getOption ||
@@ -160,7 +172,7 @@ export function watchNativeCaptionRequests(
         current.classList.contains("ad-showing") ||
         current.classList.contains("ad-interrupting")
       )
-        return null;
+        return baseFallback;
       return new Promise<URL | null>((resolve) => {
         const savedTrack = current.getOption?.("captions", "track");
         const preferences = preferenceSnapshot();
@@ -169,6 +181,9 @@ export function watchNativeCaptionRequests(
           ...(track.kind === "asr" ? { kind: "asr" } : {}),
           ...(track.url.searchParams.has("name")
             ? { name: track.url.searchParams.get("name") }
+            : {}),
+          ...(translation
+            ? { translationLanguage: { languageCode: translation } }
             : {}),
         };
         let result: URL | null = null;
@@ -204,10 +219,15 @@ export function watchNativeCaptionRequests(
           } catch {
             // Private player APIs and storage can disappear on navigation.
           }
-          resolve(result);
+          resolve(result ?? baseFallback);
         };
         const read = (url: URL) => {
-          if (accept(url)) {
+          if (!accept(url)) return;
+          const target = url.searchParams.get("tlang");
+          // Some player builds only request the source track after selection.
+          // Wait for the translated URL and keep the source URL for the retry.
+          if (translation && target === null) baseFallback = url;
+          if (target === (translation ?? null)) {
             result = url;
             // Give setOption time to return before restoring a synchronous XHR selection.
             queueMicrotask(restore);

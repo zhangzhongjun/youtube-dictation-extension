@@ -4,6 +4,13 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-17
+
+### Fixed
+
+- Open the offline Chinese dictionary from viewing captions and Typing Practice when YouTube omits the caption language.
+- Recover the second subtitle line using the player's own translation request when available. Retrying a failed second line preserves the current practice line and typing draft.
+
 ## [0.2.3] - 2026-12-16
 
 ### Fixed
@@ -51,7 +58,8 @@ This file records notable changes to YouTube Dictation. It follows [Keep a Chang
 - Typing Practice with visible captions and character-level feedback.
 - Local settings and dictation progress.
 
-[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/zhangzhongjun/youtube-dictation-extension/compare/v0.2.0...v0.2.1

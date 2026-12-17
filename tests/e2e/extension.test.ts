@@ -1445,6 +1445,84 @@ test(
 );
 
 test(
+  "retries a native YouTube translation without resetting Typing Practice",
+  { timeout: 24000 },
+  async () => {
+    await extension(async (context) => {
+      const html = fixture.replace(
+        'request.open("GET",timedText(next.languageCode,next.kind,"native"));',
+        `const translation = next.translationLanguage?.languageCode;
+         const url = timedText(next.languageCode, next.kind, translation ? "native-translation" : "native");
+         request.open("GET", url + (translation ? "&tlang=" + translation : ""));`,
+      );
+      const data = silentWav();
+      let translationAvailable = false;
+      await context.route(host + "/**", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === "/watch")
+          return route.fulfill({ contentType: "text/html", body: html });
+        if (url.pathname === "/fixture.wav") return mediaResponse(route, data);
+        if (url.pathname !== "/api/timedtext") return route.abort();
+        const target = url.searchParams.get("tlang");
+        const translated =
+          translationAvailable &&
+          target === "fr" &&
+          url.searchParams.get("path") === "native-translation";
+        const events = target
+          ? translated
+            ? [
+                {
+                  tStartMs: 150,
+                  dDurationMs: 650,
+                  segs: [{ utf8: "Bonjour !" }],
+                },
+              ]
+            : []
+          : english;
+        return route.fulfill({ json: { events } });
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(6000);
+      await page.goto(host + "/watch?v=" + first);
+      await move(page, 0.5);
+      const overlay = page.locator("youtube-dictation");
+      const popup = await openToolbar(context);
+      popup.setDefaultTimeout(6000);
+      await popup.getByLabel("Second line").selectOption("fr");
+      await popup
+        .getByText("The second subtitle line is unavailable.")
+        .waitFor();
+
+      await popup.getByRole("button", { name: "Typing Practice" }).click();
+      const input = overlay.getByRole("textbox", { name: "Copy the caption" });
+      await input.fill("hell");
+      const line = await overlay
+        .locator(".practice-heading strong")
+        .textContent();
+      translationAvailable = true;
+      const retry = popup.getByRole("button", { name: "Retry" });
+      await retry.click();
+      await overlay
+        .locator(".answer-translation")
+        .getByText("Bonjour !")
+        .waitFor();
+      assert.equal(await input.inputValue(), "hell");
+      assert.equal(
+        await overlay.locator(".practice-heading strong").textContent(),
+        line,
+      );
+      await retry.waitFor({ state: "hidden" });
+      assert.equal(
+        await page.evaluate(() =>
+          localStorage.getItem("yt-player-caption-sticky-language"),
+        ),
+        "previous-value",
+      );
+    });
+  },
+);
+
+test(
   "renders karaoke and a second track, runs dictation, restores fullscreen and survives navigation",
   { timeout: 45000 },
   async () => {
@@ -2598,6 +2676,55 @@ const transcriptFixture = fixture.replace(
     };
   </script>
 </body>`,
+);
+
+test(
+  "looks up words locally when YouTube provides a transcript without language metadata",
+  { timeout: 20000 },
+  async () => {
+    await extension(async (context) => {
+      const html = transcriptFixture.replace(
+        "</body>",
+        `<script>
+          player.getPlayerResponse = () => ({ videoDetails: { videoId: videoId() } });
+        </script></body>`,
+      );
+      const data = silentWav();
+      await context.route(host + "/**", async (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === "/watch")
+          return route.fulfill({ contentType: "text/html", body: html });
+        if (pathname === "/fixture.wav") return mediaResponse(route, data);
+        return route.abort();
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(host + "/watch?v=" + first);
+      const overlay = page.locator("youtube-dictation");
+      const popup = await openToolbar(context);
+      await popup.getByText("YouTube transcript", { exact: true }).waitFor();
+      await move(page, 0.65);
+
+      const primary = overlay.locator(".primary");
+      assert.equal(await primary.getAttribute("lang"), "und");
+      const card = overlay.getByRole("dialog");
+      const hello = { name: "Hello", exact: true };
+      await primary.getByRole("button", hello).click();
+      await card.locator(".dictionary-senses li").first().waitFor();
+      await card.getByRole("button", { name: "Close dictionary" }).click();
+
+      await popup.getByRole("button", { name: "Typing Practice" }).click();
+      const input = overlay.getByRole("textbox", { name: "Copy the caption" });
+      await input.fill("hellx");
+      const practiceWords = overlay.locator(".typing-display");
+      await practiceWords.getByRole("button", hello).click();
+      await card.locator(".dictionary-senses li").first().waitFor();
+      assert.equal(await input.inputValue(), "hellx");
+      await card.getByRole("button", { name: "Close dictionary" }).click();
+      await practiceWords.getByRole("button", { name: "there" }).click();
+      await card.getByRole("heading", { name: "there" }).waitFor();
+    });
+  },
 );
 
 test(

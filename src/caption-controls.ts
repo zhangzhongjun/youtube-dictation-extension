@@ -38,6 +38,14 @@ interface WordSelection {
 
 const hoverDelay = 350;
 const exitDelay = 250;
+const englishLanguage = /^en(?:-|$)/i;
+
+function supportsLookup(language: string, text: string) {
+  return (
+    englishLanguage.test(language) ||
+    (language === "und" && dictionaryWord(text) !== undefined)
+  );
+}
 
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -204,9 +212,9 @@ export class CaptionControls {
   }
 
   word(mark: HTMLElement, cue: Cue) {
-    if (!/^en(?:-|$)/i.test(cue.language)) return mark;
-    this.primary.removeAttribute("tabindex");
     const text = mark.textContent ?? "";
+    if (!supportsLookup(cue.language, text)) return mark;
+    this.primary.removeAttribute("tabindex");
     const button = this.#wordButton(cue, text, false);
     button.append(mark);
     return button;
@@ -224,7 +232,7 @@ export class CaptionControls {
   }
 
   typingWord(cue: Cue, text: string): HTMLElement {
-    if (!/^en(?:-|$)/i.test(cue.language)) return element("span");
+    if (!supportsLookup(cue.language, text)) return element("span");
     const button = this.#wordButton(cue, text, true);
     button.setAttribute("aria-label", text);
     button.addEventListener("pointerdown", (event) => {
@@ -359,7 +367,8 @@ export class CaptionControls {
     const word = dictionaryWord(text);
     let result: DictionaryResult = { kind: "miss" };
     if (word) {
-      if (trusted) void this.#prepareNotion(selection);
+      if (trusted && englishLanguage.test(cue.language))
+        void this.#prepareNotion(selection);
       try {
         result = (await chrome.runtime.sendMessage({
           type: dictionaryMessage,
