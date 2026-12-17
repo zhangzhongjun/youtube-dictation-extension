@@ -151,8 +151,7 @@ class WatchSession {
         if (track)
           void this.#updateSettings({ sourceLanguage: track.language }, track);
       },
-      secondary: (language) =>
-        this.#updateSettings({ secondaryLanguage: language }),
+      secondary: (language) => this.#selectSecondLine(language),
     });
     this.#overlay.host.hidden = true;
     this.#watchAds();
@@ -616,7 +615,8 @@ class WatchSession {
       video.currentTime =
         Math.max(0, cue.startMs + this.#settings.offsetMs) / 1000;
       void video.play().catch(() => {});
-    } else this.#startPractice(index, action);
+    } else if (action === "second-line") this.#toggleSecondLine();
+    else this.#startPractice(index, action);
   }
 
   #paint() {
@@ -948,6 +948,32 @@ class WatchSession {
     this.#paired.clear();
   }
 
+  #selectSecondLine(language: string) {
+    const previous = this.#settings.secondaryLanguage;
+    return this.#updateSettings(
+      !language && previous
+        ? { secondaryLanguage: "", lastSecondaryLanguage: previous }
+        : { secondaryLanguage: language },
+    );
+  }
+
+  #toggleSecondLine() {
+    const available = secondLineOptions(
+      this.#tracks,
+      this.#translations,
+      this.#primary,
+    ).filter(([language]) => language !== "");
+    const { secondaryLanguage, lastSecondaryLanguage } = this.#settings;
+    if (available.some(([language]) => language === secondaryLanguage)) {
+      void this.#selectSecondLine("");
+      return;
+    }
+    const track =
+      available.find(([language]) => language === lastSecondaryLanguage) ??
+      available[0];
+    if (track) void this.#selectSecondLine(track[0]);
+  }
+
   async #loadSecondary() {
     this.#secondaryRequest.abort();
     this.#secondaryRequest = new AbortController();
@@ -1100,7 +1126,7 @@ class WatchSession {
       );
       return (
         options.some(([language]) => language === value) &&
-        this.#updateSettings({ secondaryLanguage: value })
+        this.#selectSecondLine(value)
       );
     }
     if (kind === "retry" && this.#secondaryFailed) {

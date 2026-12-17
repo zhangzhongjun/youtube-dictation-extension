@@ -601,12 +601,12 @@ export class Overlay {
     );
     this.#source.disabled = tracks.length === 0;
     const second = secondLineOptions(tracks, translations, primary);
-    options(
-      this.#secondarySelect,
-      second,
-      second.some(([language]) => language === secondary) ? secondary : "",
-    );
+    const selected = second.some(([language]) => language === secondary)
+      ? secondary
+      : "";
+    options(this.#secondarySelect, second, selected);
     this.#secondarySelect.disabled = second.length < 2;
+    this.captionControls.secondLine(!!selected, second.length > 1);
   }
 
   renderCaption(cue: Cue | undefined, translation: string, word: number) {

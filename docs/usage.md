@@ -9,7 +9,7 @@ See the [quick start](../README.md#quick-start) to install the extension. Open a
 - A dotted underline marks estimated word timing. Turn off **Estimated timing** to highlight words only when reliable timings are available. Captions remain visible if word highlighting is unavailable.
 - Use the popup's **Settings** to change appearance, subtitle delay, word highlighting, practice speed, answer comparison, and typing sounds. The popup and practice panel share locally saved settings.
 
-Rest the pointer on the extension's primary caption to show **Replay line**, **Dictation**, and **Typing Practice**. The video pauses after a short dwell while you use the controls. Move away to continue if the extension paused the video. You can also **Tab** to the caption, then to a control, and activate it with **Enter** or **Space**. Starting practice here uses that caption.
+Rest the pointer on the extension's primary caption to show **Replay line**, **Dictation**, **Typing Practice**, and the **Second line** toggle. Turning the second line back on restores your last language when available or selects the first available option. Use the Chrome popup to choose a specific language. The video pauses after a short dwell while you use the controls. Move away to continue if the extension paused the video. You can also **Tab** to the caption, then to a control, and activate it with **Enter** or **Space**. Starting practice here uses that caption.
 
 Click or activate an English word to open its Simplified Chinese dictionary senses and the source caption. The senses come from an offline dictionary and may cover several meanings or a base form. Close the card with **Escape**, **Close**, or a click elsewhere. You can look up words with word highlighting turned off.
 

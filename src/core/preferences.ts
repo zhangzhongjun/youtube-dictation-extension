@@ -24,6 +24,7 @@ export interface Preferences {
   strictness: Strictness;
   sourceLanguage: string;
   secondaryLanguage: string;
+  lastSecondaryLanguage: string;
   shortcuts: PracticeShortcuts;
   theme: Theme;
 }
@@ -38,6 +39,7 @@ export const defaults: Preferences = {
   strictness: "standard",
   sourceLanguage: "en",
   secondaryLanguage: "",
+  lastSecondaryLanguage: "",
   shortcuts: defaultShortcuts,
   theme: "system",
 };
@@ -84,7 +86,11 @@ export function validatedSettings(value: unknown): Partial<Preferences> {
   ) {
     result.strictness = input.strictness;
   }
-  for (const key of ["sourceLanguage", "secondaryLanguage"] as const) {
+  for (const key of [
+    "sourceLanguage",
+    "secondaryLanguage",
+    "lastSecondaryLanguage",
+  ] as const) {
     const code = input[key];
     if (
       typeof code === "string" &&

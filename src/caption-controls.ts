@@ -11,7 +11,7 @@ import type {
 } from "./notion-messages.ts";
 import { playerControlsInset } from "./youtube/layout.ts";
 
-export type CaptionAction = "replay" | "dictation" | "typing";
+export type CaptionAction = "replay" | "dictation" | "typing" | "second-line";
 
 export interface CaptionControlHandlers {
   hold: (cue: Cue) => boolean;
@@ -65,6 +65,7 @@ function fit(value: number, start: number, end: number) {
 export class CaptionControls {
   readonly #lifetime = new AbortController();
   readonly #toolbar = element("div", "caption-actions");
+  readonly #secondLine = element("button", "setting-button", "Second line");
   readonly #card = element("section", "dictionary-card");
   readonly #heading = element("h2");
   readonly #close = element("button", "dictionary-close", "Close");
@@ -96,13 +97,14 @@ export class CaptionControls {
     this.#toolbar.hidden = true;
     this.#toolbar.setAttribute("role", "group");
     this.#toolbar.setAttribute("aria-label", "Caption actions");
+    this.secondLine(false, false);
     const actions = [
-      ["replay", "Replay line"],
-      ["dictation", "Dictation"],
-      ["typing", "Typing Practice"],
+      ["replay", element("button", undefined, "Replay line")],
+      ["dictation", element("button", undefined, "Dictation")],
+      ["typing", element("button", undefined, "Typing Practice")],
+      ["second-line", this.#secondLine],
     ] as const;
-    for (const [action, label] of actions) {
-      const button = element("button", undefined, label);
+    for (const [action, button] of actions) {
       button.type = "button";
       button.addEventListener("click", () => {
         if (this.#cue && !this.#toolbar.hidden)
@@ -209,6 +211,11 @@ export class CaptionControls {
     this.#cue = cue;
     if (cue) this.primary.tabIndex = 0;
     else this.primary.removeAttribute("tabindex");
+  }
+
+  secondLine(enabled: boolean, available: boolean) {
+    this.#secondLine.setAttribute("aria-pressed", String(enabled));
+    this.#secondLine.disabled = !available;
   }
 
   word(mark: HTMLElement, cue: Cue) {

@@ -205,6 +205,59 @@ async function move(page: Page, time: number) {
 }
 
 test(
+  "toggles the second line from caption actions and remembers the selected language",
+  { timeout: 25000 },
+  async () => {
+    await extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(host + "/watch?v=" + first);
+      const overlay = page.locator("youtube-dictation");
+      const caption = overlay.locator(".primary");
+      const translation = overlay.locator(".secondary");
+      const actions = overlay.getByRole("group", { name: "Caption actions" });
+      const secondLine = (pressed: boolean) =>
+        actions.getByRole("button", { name: "Second line", pressed });
+
+      await move(page, 0.65);
+      await caption.getByText("world", { exact: true }).hover();
+      await secondLine(false).click();
+      await translation.getByText("¡Hola!").waitFor();
+
+      const popup = await openToolbar(context);
+      popup.setDefaultTimeout(5000);
+      const language = popup.getByLabel("Second line");
+      await language.selectOption("fr");
+      await translation.getByText("Bonjour !", { exact: true }).waitFor();
+
+      await caption.getByText("world", { exact: true }).hover();
+      await secondLine(true).click();
+      await translation.waitFor({ state: "hidden" });
+      await language.locator('option:checked[value=""]').waitFor({
+        state: "attached",
+      });
+      await popup.close();
+
+      await page.reload();
+      await move(page, 0.65);
+      const word = caption.getByRole("button", { name: "world", exact: true });
+      await word.focus();
+      await secondLine(false).focus();
+      await secondLine(false).press("Space");
+      await translation.getByText("Bonjour !", { exact: true }).waitFor();
+      await secondLine(true).waitFor();
+      assert.equal(
+        await page
+          .locator("video")
+          .evaluate((video: HTMLVideoElement) => video.paused),
+        true,
+      );
+    });
+  },
+);
+
+test(
   "holds a caption for line actions and starts both practice modes at that cue",
   { timeout: 25000 },
   async () => {
@@ -919,6 +972,12 @@ async function routeInteractiveCaptions(
       });
     if (url.pathname === "/fixture.wav") return mediaResponse(route, data);
     if (url.pathname !== "/api/timedtext") return route.abort();
+    if (url.searchParams.get("lang") === "es")
+      return route.fulfill({ json: { events: spanish } });
+    if (url.searchParams.get("tlang") === "fr")
+      return route.fulfill({
+        json: { events: [{ ...spanish[0], segs: [{ utf8: "Bonjour !" }] }] },
+      });
     const automatic = url.searchParams.get("kind") === "asr";
     if (automatic) await timing;
     const events =
