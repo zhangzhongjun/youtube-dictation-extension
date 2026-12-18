@@ -104,9 +104,11 @@ export function captionUrl(
   }
 }
 
-function envelope(value: unknown, direction: "request" | "response") {
+function matchesEnvelope(
+  value: Record<string, unknown>,
+  direction: "request" | "response",
+) {
   return (
-    isRecord(value) &&
     value.namespace === namespace &&
     value.direction === direction &&
     typeof value.requestId === "number" &&
@@ -123,7 +125,7 @@ function boundedString(value: unknown, maximum: number): value is string {
 }
 
 export function parseRequest(value: unknown): Request | null {
-  if (!envelope(value, "request") || !isRecord(value)) return null;
+  if (!isRecord(value) || !matchesEnvelope(value, "request")) return null;
   if (
     value.kind === "tracks" ||
     value.kind === "cancel" ||
@@ -160,7 +162,7 @@ function isTranslation(value: unknown): value is Translation {
 }
 
 export function parseResponse(value: unknown): Response | null {
-  if (!envelope(value, "response") || !isRecord(value)) return null;
+  if (!isRecord(value) || !matchesEnvelope(value, "response")) return null;
   if (
     value.kind === "transcript-timing" &&
     Array.isArray(value.rows) &&

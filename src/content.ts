@@ -1085,8 +1085,7 @@ class WatchSession {
   toolbarStatus(): ToolbarStatus {
     const enabled = this.#settings.enabled && !this.#starting;
     const practicing = this.#practice.phase !== "off";
-    const canStart =
-      enabled && this.#ready && !!this.#video && !this.#isAd() && !practicing;
+    const canStart = !!this.#videoForPracticeStart();
     return {
       videoId: this.#id,
       status: this.#starting
@@ -1110,6 +1109,8 @@ class WatchSession {
   }
 
   async toolbarAction(kind: unknown, value?: unknown): Promise<boolean> {
+    if (kind === "dictation" || kind === "typing" || kind === "resume")
+      return this.#startFromToolbar(kind);
     if (this.#starting || !this.#settings.enabled) return false;
     if (kind === "study") {
       const track = this.#tracks.find((candidate) => candidate.id === value);
@@ -1138,10 +1139,40 @@ class WatchSession {
       this.action("retry");
       return true;
     }
-    if (kind === "resume" && this.#resumeIndex() >= 0) this.action("resume");
-    else if (kind === "dictation") this.action("start");
-    else if (kind === "typing") this.action("start-typing");
-    else return false;
+    return false;
+  }
+
+  #videoForPracticeStart() {
+    if (
+      this.#starting ||
+      !this.#settings.enabled ||
+      !this.#ready ||
+      this.#practice.phase !== "off" ||
+      this.#isAd()
+    )
+      return null;
+    return this.#video;
+  }
+
+  #startFromToolbar(kind: PracticeMode | "resume") {
+    const video = this.#videoForPracticeStart();
+    if (!video || this.#practiceInterrupted) return false;
+    const mediaTime = video.currentTime * 1000 - this.#settings.offsetMs;
+    const index =
+      kind === "resume"
+        ? this.#resumeIndex()
+        : this.#captionSource === "observed"
+          ? Math.max(
+              0,
+              this.#cues.findLastIndex((cue) => cue.startMs <= mediaTime),
+            )
+          : nextCue(this.#cues, mediaTime);
+    if (index < 0) {
+      if (kind !== "resume")
+        this.#available("No upcoming line. Seek back to start.");
+      return false;
+    }
+    this.#startPractice(index, kind === "resume" ? "dictation" : kind);
     return this.#practice.phase !== "off";
   }
 
@@ -1358,32 +1389,6 @@ class WatchSession {
     if (action === "exit") return this.#endPractice(true);
     if (!this.#ready || !this.#video || this.interruptedByAd) return;
 
-    if (
-      action === "start" ||
-      action === "start-typing" ||
-      action === "resume"
-    ) {
-      if (this.#practice.phase !== "off") return;
-      const resume = action === "resume" ? this.#resumeIndex() : -1;
-      const mediaTime =
-        this.#video.currentTime * 1000 - this.#settings.offsetMs;
-      const index =
-        resume >= 0
-          ? resume
-          : this.#captionSource === "observed"
-            ? Math.max(
-                0,
-                this.#cues.findLastIndex((cue) => cue.startMs <= mediaTime),
-              )
-            : nextCue(this.#cues, mediaTime);
-      if (index < 0)
-        return this.#available("No upcoming line. Seek back to start.");
-      this.#startPractice(
-        index,
-        action === "start-typing" ? "typing" : "dictation",
-      );
-      return;
-    }
     const state = this.#practice;
     if (!("index" in state) || state.phase === "passed") return;
     if (action === "submit") {

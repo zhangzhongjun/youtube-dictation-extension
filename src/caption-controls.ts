@@ -40,13 +40,6 @@ const hoverDelay = 350;
 const exitDelay = 250;
 const englishLanguage = /^en(?:-|$)/i;
 
-function supportsLookup(language: string, text: string) {
-  return (
-    englishLanguage.test(language) ||
-    (language === "und" && dictionaryWord(text) !== undefined)
-  );
-}
-
 function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   className?: string,
@@ -220,9 +213,9 @@ export class CaptionControls {
 
   word(mark: HTMLElement, cue: Cue) {
     const text = mark.textContent ?? "";
-    if (!supportsLookup(cue.language, text)) return mark;
-    this.primary.removeAttribute("tabindex");
     const button = this.#wordButton(cue, text, false);
+    if (!button) return mark;
+    this.primary.removeAttribute("tabindex");
     button.append(mark);
     return button;
   }
@@ -239,8 +232,8 @@ export class CaptionControls {
   }
 
   typingWord(cue: Cue, text: string): HTMLElement {
-    if (!supportsLookup(cue.language, text)) return element("span");
     const button = this.#wordButton(cue, text, true);
+    if (!button) return element("span");
     button.setAttribute("aria-label", text);
     button.addEventListener("pointerdown", (event) => {
       // Keep the native typing field and its selection on pointer lookup.
@@ -250,6 +243,8 @@ export class CaptionControls {
   }
 
   #wordButton(cue: Cue, text: string, typing: boolean) {
+    const word = cue.language === "und" ? dictionaryWord(text) : undefined;
+    if (!word && !englishLanguage.test(cue.language)) return;
     const button = element("button", "caption-word");
     button.type = "button";
     button.setAttribute("aria-haspopup", "dialog");
@@ -261,9 +256,9 @@ export class CaptionControls {
           button,
           cue,
           text,
-          event.detail === 0,
+          word ?? dictionaryWord(text),
           typing,
-          event.isTrusted,
+          event,
         );
     });
     return button;
@@ -346,12 +341,14 @@ export class CaptionControls {
     button: HTMLButtonElement,
     cue: Cue,
     text: string,
-    keyboard: boolean,
+    word: string | undefined,
     typing: boolean,
-    trusted: boolean,
+    event: MouseEvent,
   ) {
     if (!typing && !this.#showToolbar()) return;
     this.#closeCard(false);
+    const { detail, isTrusted: trusted } = event;
+    const keyboard = detail === 0;
     const returnTo = typing && !keyboard ? this.typingInput : button;
     const selection: WordSelection = { button, typing, returnTo, cue, text };
     this.#selection = selection;
@@ -371,7 +368,6 @@ export class CaptionControls {
     this.#place();
     if (keyboard) this.#close.focus({ preventScroll: true });
 
-    const word = dictionaryWord(text);
     let result: DictionaryResult = { kind: "miss" };
     if (word) {
       if (trusted && englishLanguage.test(cue.language))

@@ -26,9 +26,6 @@ import { secondLineOptions, studyOptions } from "./youtube/tracks.ts";
 import css from "./overlay.css";
 
 export type Action =
-  | "start"
-  | "start-typing"
-  | "resume"
   | "exit"
   | "submit"
   | "reveal"
