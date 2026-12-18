@@ -374,7 +374,7 @@ YouTube's progress-bar hit area can extend above its visible bottom control row.
 
 The Manifest V3 service worker should remain lightweight. Playback timing must stay in the content script because a service worker can be suspended.
 
-The worker validates the namespaced dictionary request, sender, top-level watch URL, and bounded single-word key. It loads and decompresses the extension-owned asset on demand and reuses it for the life of that worker. Only the word key crosses this internal Chrome message. The manifest does not expose the asset to web pages.
+The worker accepts namespaced dictionary requests from this extension's top-level YouTube content script and validates the bounded single-word key. The content script uses the live URL to activate the watch session. Chrome can report the original page URL to the worker after same-document navigation, so the worker checks the YouTube origin and top-level frame. It loads and decompresses the extension-owned asset on demand and reuses it for the life of that worker. Only the word key crosses this internal Chrome message. The manifest does not expose the asset to web pages.
 
 The packaged data is derived from the translation and inflection fields of [ECDICT at revision `39cfb9672c0906b63569e0453c2e6abfb9ab182a`](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a). The generator keeps common single words using corpus frequency and dictionary flags, plus documented inflections and contraction entries with Chinese senses. The build ships the compressed subset and [ECDICT MIT notice](../data/ECDICT-LICENSE.txt). See the [regeneration command](../README.md#development).
 
@@ -639,6 +639,7 @@ Use Playwright with controlled fixtures where possible and a small opt-in live Y
 - Idle viewing shows background-free subtitles with no open controls. Caption hover holds playback, allows pointer transfer, and opens replay and exact-cue practice actions. Keyboard activation uses the same actions.
 - The caption actions toggle the second line, sync with the popup, and restore the last selected language after a reload.
 - The dictionary opens with real bundled senses when highlights are disabled, remains available for reading, and handles keyboard focus, dismissal, seeking, navigation, and stale responses.
+- Offline dictionary lookup works after same-document navigation from the YouTube home page to a video.
 - A visible preview leaves the main video caption and its word card available while the main video element is temporarily hidden.
 - Typing Practice opens the same dictionary from both typed and pending words, looks up original caption text even at a mismatch, and preserves the draft and editing focus on pointer dismissal.
 - An empty translated response can recover through a player request for the selected translation. Retrying a failed second line during Typing Practice preserves the cue and draft and restores the native caption preferences.

@@ -11,12 +11,7 @@ import {
 } from "./core/preferences.ts";
 import type { Progress, ProgressAction } from "./core/preferences.ts";
 import { handleNotionMessage } from "./notion-background.ts";
-import {
-  isRecord,
-  isVideoId,
-  videoIdFrom,
-  youtubeOrigin,
-} from "./youtube/protocol.ts";
+import { isRecord, isVideoId, youtubeOrigin } from "./youtube/protocol.ts";
 
 let dictionary: ReturnType<typeof readDictionary> | undefined;
 function loadDictionary() {
@@ -44,13 +39,14 @@ chrome.runtime.onMessage.addListener(
     const notion = handleNotionMessage(message, sender, sendResponse);
     if (notion !== undefined) return notion;
     const fromPopup = sender.url === chrome.runtime.getURL("popup.html");
-    const fromWatch =
+    const fromYouTube =
       sender.url?.startsWith(youtubeOrigin + "/") && sender.frameId === 0;
-    if (!fromPopup && !fromWatch) return false;
+    if (!fromPopup && !fromYouTube) return false;
 
     if (message.type === dictionaryMessage) {
-      if (!fromWatch || !sender.url || !videoIdFrom(new URL(sender.url)))
-        return false;
+      // After YouTube navigates to a video in the same document, Chrome can
+      // still report the original page URL. The content script checks the live URL.
+      if (!fromYouTube) return false;
       const word =
         typeof message.word === "string" && dictionaryWord(message.word);
       if (!word) return false;
@@ -60,7 +56,7 @@ chrome.runtime.onMessage.addListener(
       return true;
     }
 
-    if (fromWatch && message.type === "load" && isVideoId(message.videoId)) {
+    if (fromYouTube && message.type === "load" && isVideoId(message.videoId)) {
       const progressKey = "progress:" + message.videoId;
       void updates
         .then(() => chrome.storage.local.get(["settings", progressKey]))
@@ -90,7 +86,7 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (
-      fromWatch &&
+      fromYouTube &&
       message.type === "progress" &&
       isVideoId(message.videoId) &&
       typeof message.index === "number" &&

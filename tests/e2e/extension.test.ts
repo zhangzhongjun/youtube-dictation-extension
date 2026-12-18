@@ -611,6 +611,34 @@ test(
 );
 
 test(
+  "looks up offline senses after opening a video from the YouTube home page",
+  { timeout: 15000 },
+  async () => {
+    await extension(async (context) => {
+      await routeInteractiveCaptions(context);
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.route(host + "/", (route) =>
+        route.fulfill({ contentType: "text/html", body: fixture }),
+      );
+      await page.goto(host + "/");
+      await page.evaluate((id) => {
+        history.pushState({}, "", `/watch?v=${id}`);
+        document.dispatchEvent(new Event("yt-navigate-finish"));
+      }, first);
+
+      await move(page, 0.65);
+      const overlay = page.locator("youtube-dictation");
+      await overlay
+        .locator(".primary")
+        .getByRole("button", { name: "world", exact: true })
+        .click();
+      await overlay.getByRole("dialog").getByText(/世界/).first().waitFor();
+    });
+  },
+);
+
+test(
   "tests and saves Notion settings in the popup and keeps manual and automatic saves independent",
   { timeout: 25000 },
   () =>
